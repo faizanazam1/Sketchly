@@ -5,7 +5,10 @@ import { diffText, mapCaret } from './textEdit'
 
 /** What the editor needs from the canvas: where a Board-space box sits, in CSS pixels. */
 export interface EditorHost {
+  /** A Board-space box in CSS pixels, relative to the canvas. */
   boardToScreenBox(box: Box): Box
+  /** CSS pixels per Board unit, so font size and padding follow the zoom. */
+  screenScale(): number
 }
 
 type TextShapeLike = Extract<Shape, { kind: 'text' | 'sticky' }>
@@ -54,16 +57,17 @@ export class TextEditor {
     const shape = this.shape()
     if (!shape || this.closed) return
     const box = this.host.boardToScreenBox(shape)
+    const scale = this.host.screenScale()
     const style = this.textarea.style
-    const lineHeight = lineHeightOf(shape.fontSize)
+    const lineHeight = lineHeightOf(shape.fontSize) * scale
     style.position = 'absolute'
     style.boxSizing = 'border-box'
     style.left = `${box.x}px`
     style.top = `${box.y}px`
     style.width = `${box.width}px`
     style.height = `${box.height}px`
-    style.padding = `${TEXT_PADDING}px`
-    style.font = `${shape.fontSize}px sans-serif`
+    style.padding = `${TEXT_PADDING * scale}px`
+    style.font = `${shape.fontSize * scale}px sans-serif`
     style.lineHeight = `${lineHeight}px`
     style.color = shape.strokeColor
     style.background = shape.kind === 'sticky' ? shape.stickyColor : 'transparent'

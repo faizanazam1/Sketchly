@@ -36,3 +36,17 @@ export function wrapText(text: string, maxWidth: number, measure: (line: string)
   }
   return lines
 }
+
+/**
+ * A height, in Board units, that surely contains the text when it wraps to `width`: a line count
+ * that never comes out low. Used for painted bounds, which are needed before any measuring.
+ * Glyphs are assumed at most one font size wide, which is wider than any common face.
+ */
+export function textHeightUpperBound(text: string, width: number, fontSize: number): number {
+  const charsPerLine = Math.max(1, Math.floor((width - 2 * TEXT_PADDING) / fontSize))
+  let lines = 0
+  for (const paragraph of text.split('\n')) {
+    lines += Math.max(1, Math.ceil(paragraph.length / charsPerLine))
+  }
+  return 2 * TEXT_PADDING + lines * lineHeightOf(fontSize)
+}

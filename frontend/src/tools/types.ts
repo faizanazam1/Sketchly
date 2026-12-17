@@ -10,6 +10,11 @@ export interface ToolContext {
   readonly newShapeStyle: ShapeProps
   /** Open the text editor on a text or sticky Shape (used right after placing one). */
   readonly edit: (id: string) => void
+  /**
+   * Board units per CSS pixel at the current zoom. Tools multiply screen-sized tolerances
+   * (handle reach, hit tolerance) by it, so they stay the same size on screen.
+   */
+  readonly unitsPerPixel: number
 }
 
 export interface Modifiers {

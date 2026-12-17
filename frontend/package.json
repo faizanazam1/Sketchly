@@ -8,10 +8,14 @@
     "build": "tsc -p tsconfig.app.json --noEmit && vite build",
     "preview": "vite preview",
     "lint": "eslint .",
-    "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.tests.json --noEmit",
+    "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.tests.json --noEmit && tsc -p tsconfig.scripts.json --noEmit",
     "test": "vitest run",
     "test:server": "vitest run --config vitest.server.config.ts",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "measure:convergence": "tsx scripts/measure-convergence.ts",
+    "measure:sync": "tsx scripts/measure-sync.ts",
+    "measure:storage": "tsx scripts/measure-storage.ts",
+    "measure:coldstart": "tsx scripts/measure-coldstart.ts"
   },
   "dependencies": {
     "fractional-indexing": "4.0.0",
@@ -37,6 +41,7 @@
     "fast-check": "5.0.1",
     "globals": "17.15.0",
     "pg": "8.23.1",
+    "tsx": "4.23.16",
     "typescript": "5.9.3",
     "typescript-eslint": "8.76.0",
     "vite": "8.4.4",

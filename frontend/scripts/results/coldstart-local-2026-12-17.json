@@ -1,0 +1,8 @@
+{
+  "measuredAt": "2026-12-17T23:53:21.030Z",
+  "commit": "c36b9d5",
+  "target": "local",
+  "measures": "time from spawning a fresh local uvicorn process to its first 200 from /api/health (database creation and migration excluded); not a Render cold start",
+  "processStartMs": 438,
+  "status": 200
+}

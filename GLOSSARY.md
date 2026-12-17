@@ -16,6 +16,18 @@ _Avoid_: share link, invite link
 A secret link that lets anyone holding it open a Board and watch it, without changing it.
 _Avoid_: read-only link, share link
 
+**Owner link**:
+A secret link given only to whoever created a Board. Holding it makes you the Owner.
+_Avoid_: admin link, creator link
+
+**Owner**:
+Whoever holds a Board's Owner link. Only the Owner can lock, unlock or delete the Board, or replace or set expiry on its Edit and View links.
+_Avoid_: creator, admin, host
+
+**Locked Board**:
+A Board its Owner has frozen so nobody can change it until the Owner unlocks it. Participants can still open and watch it.
+_Avoid_: finished, archived, read-only board
+
 **Participant**:
 A person who currently has a Board open, through either kind of link.
 _Avoid_: user, collaborator, client, peer

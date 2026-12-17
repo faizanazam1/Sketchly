@@ -169,6 +169,22 @@ export class BoardModel {
   }
 
   /**
+   * Replace `deleteLength` code units at `index` with `insert`, as one Commit (one undo step), so
+   * a keystroke over a selection is a single step. Clamped to the text. Dropped if the Shape is gone.
+   */
+  replaceText(id: string, index: number, deleteLength: number, insert: string): void {
+    const shared = this.sharedTextOf(id)
+    if (!shared || !Number.isFinite(index) || !Number.isFinite(deleteLength)) return
+    const at = clampIndex(index, shared.length)
+    const count = Math.min(Math.max(0, Math.floor(deleteLength)), shared.length - at)
+    if (count === 0 && insert.length === 0) return
+    this.commit(() => {
+      if (count > 0) shared.delete(at, count)
+      if (insert.length > 0) shared.insert(at, insert)
+    })
+  }
+
+  /**
    * Delete `length` code units of text starting at `index` as one Commit. Clamped to the text.
    * Dropped if the Shape is gone.
    */

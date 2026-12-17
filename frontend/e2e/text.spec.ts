@@ -71,6 +71,27 @@ test('a font size change on a sticky note in one tab syncs to the other', async 
   }
 })
 
+/** Stored sticky colour of the first sticky note on the copy. */
+async function firstNoteColour(page: Page): Promise<string | undefined> {
+  return page.evaluate(() => window.__sketchly?.board.getShapes().find((s) => s.kind === 'sticky')?.stickyColor)
+}
+
+test('a sticky colour change in one tab syncs to the other', async ({ page, browser }) => {
+  const { other, otherContext } = await openBoardInTwoTabs(page, browser)
+  try {
+    await page.keyboard.press('s')
+    await page.mouse.click(...(await pointOf(page, 100, 100)))
+    await page.keyboard.type('Colour')
+    await page.keyboard.press('Escape')
+
+    await page.getByTestId('sticky-blue').click()
+
+    await expect.poll(() => firstNoteColour(other)).toBe('#a5d8ff')
+  } finally {
+    await otherContext.close()
+  }
+})
+
 test('double-clicking a sticky note with the select tool reopens its text box', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: 'Create Board' }).click()

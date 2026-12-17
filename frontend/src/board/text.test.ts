@@ -60,6 +60,27 @@ describe('text and sticky notes', () => {
     expect(textOf(board, id)).toBe('')
   })
 
+  it('replaces a selection in one Commit, so it is one undo step', () => {
+    const board = new BoardModel()
+    const id = board.createShape(sticky)
+    type(board, id, 0, 'hello')
+    board.replaceText(id, 1, 3, 'EY')
+    expect(textOf(board, id)).toBe('hEYo')
+
+    board.undo()
+    expect(textOf(board, id)).toBe('hello')
+    expect(board.canUndo()).toBe(true)
+  })
+
+  it('drops a replacement to a deleted Shape', () => {
+    const board = new BoardModel()
+    const id = board.createShape(sticky)
+    board.deleteShapes([id])
+    const fingerprint = board.fingerprint()
+    board.replaceText(id, 0, 1, 'x')
+    expect(board.fingerprint()).toBe(fingerprint)
+  })
+
   it('clamps indices into the text', () => {
     const board = new BoardModel()
     const id = board.createShape(text)

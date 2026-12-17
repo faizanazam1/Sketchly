@@ -96,8 +96,8 @@ export class TextEditor {
     const change = diffText(this.shapeText(), this.textarea.value)
     this.applying = true
     try {
-      if (change.removed > 0) this.board.deleteText(this.shapeId, change.index, change.removed)
-      if (change.inserted.length > 0) this.board.insertText(this.shapeId, change.index, change.inserted)
+      // One keystroke, one Commit: the delete and the insert of a replacement share a transaction.
+      this.board.replaceText(this.shapeId, change.index, change.removed, change.inserted)
     } finally {
       this.applying = false
     }

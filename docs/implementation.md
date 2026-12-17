@@ -118,3 +118,11 @@ What exists after ticket 02, and where it departs from the text above:
 - `fingerprint()` is over encoded bytes. Copies with identical Shapes can encode differently, so compare decoded state where exact equality matters.
 - Tools live in `frontend/src/tools/`. `registry.ts` lists them, and each one is a `ToolDefinition` with `start(context, point, modifiers)` returning a gesture. Gestures commit once on release. `selectTool.ts` handles move, resize, marquee and shift-click. Selection is local (`tools/selection.ts`).
 - `frontend/src/canvas/BoardView.ts` routes pointer events and holds the selection. `frontend/src/ui/Toolbar.tsx` holds the toolbar and its keyboard shortcuts. The test hook exposes `window.__sketchly.selectedIds()`.
+
+## Implementation status (ticket 05)
+
+- Board model adds `bringToFront` and `sendToBack`. Keys come from `generateNKeysBetween` (above the maximum or below the minimum), so the selection keeps its relative order. Ties from concurrent reorders are broken by Shape ID.
+- Ellipse is a Shape kind (`kind: 'ellipse'`). Clicks hit its outline and interior (`shapeContainsPoint` in `board/geometry.ts`). Box selection uses the box.
+- `tools/boxDrawingTool.ts` builds the Rectangle and Ellipse tools. `ToolContext.newShapeStyle` carries the style last chosen in the Style panel into new Shapes.
+- `ui/StylePanel.tsx` is shown while Shapes are selected. Its height is always reserved so that the canvas does not move during a gesture.
+- Stacking shortcuts (Toolbar): Ctrl/Cmd+Shift+] brings to front and Ctrl/Cmd+Shift+[ sends to back. Plain ] and [ do the same.

@@ -1,11 +1,13 @@
 import type { BoardModel } from '../board/BoardModel'
-import type { Box, Point } from '../board/types'
+import type { Box, Point, Style } from '../board/types'
 import type { Selection } from './selection'
 
 /** What a tool may use: the Board (for queries and Commits) and the local selection. */
 export interface ToolContext {
   readonly board: BoardModel
   readonly selection: Selection
+  /** Style for new Shapes: the last style chosen in the Style panel. Empty means Board defaults. */
+  readonly newShapeStyle: Partial<Style>
 }
 
 export interface Modifiers {

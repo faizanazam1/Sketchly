@@ -33,13 +33,18 @@ export interface RectangleShape extends ShapeCommon {
   readonly kind: 'rectangle'
 }
 
+/** An ellipse inscribed in its box. */
+export interface EllipseShape extends ShapeCommon {
+  readonly kind: 'ellipse'
+}
+
 /** Every Shape kind currently understood by the Board model. */
-export type Shape = RectangleShape
+export type Shape = RectangleShape | EllipseShape
 
 export type ShapeKind = Shape['kind']
 
 /** Input for creating a Shape. Style fields default when omitted. */
-export type ShapeInput = { readonly kind: 'rectangle' } & Box & Partial<Style>
+export type ShapeInput = { readonly kind: ShapeKind } & Box & Partial<Style>
 
 /** New geometry for one Shape, used by `transformShapes`. */
 export interface BoxChange extends Box {

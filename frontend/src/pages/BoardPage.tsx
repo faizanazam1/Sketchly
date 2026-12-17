@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { BoardView } from '../canvas/BoardView'
 import type { BoardModel } from '../board/BoardModel'
+import { StylePanel } from '../ui/StylePanel'
 import { Toolbar } from '../ui/Toolbar'
 import ConnectionBanner from '../sync/ConnectionBanner'
 import { useBoardConnection } from '../sync/useBoardConnection'
@@ -73,6 +74,7 @@ function BoardCanvas({ board }: { board: BoardModel }) {
   return (
     <>
       {view && <Toolbar view={view} />}
+      {view && <StylePanel view={view} />}
       <canvas
         ref={canvasRef}
         data-testid="board-canvas"

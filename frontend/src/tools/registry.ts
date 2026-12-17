@@ -1,3 +1,4 @@
+import { ellipseTool } from './ellipseTool'
 import { rectangleTool } from './rectangleTool'
 import { selectTool } from './selectTool'
 import type { ToolDefinition } from './types'
@@ -6,7 +7,7 @@ import type { ToolDefinition } from './types'
  * Every tool, in toolbar order. A new tool is added by writing its module and listing it here:
  * the toolbar, keyboard shortcuts and the active-tool logic all read this list.
  */
-export const TOOLS = [selectTool, rectangleTool] as const satisfies readonly ToolDefinition[]
+export const TOOLS = [selectTool, rectangleTool, ellipseTool] as const satisfies readonly ToolDefinition[]
 
 export type ToolId = (typeof TOOLS)[number]['id']
 

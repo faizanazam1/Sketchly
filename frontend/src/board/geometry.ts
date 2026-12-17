@@ -1,4 +1,4 @@
-import type { Box, Point } from './types'
+import type { Box, Point, Shape } from './types'
 
 /** Whether a point lies inside a box, allowing `tolerance` Board units outside its edges. */
 export function boxContainsPoint(box: Box, point: Point, tolerance = 0): boolean {
@@ -8,6 +8,29 @@ export function boxContainsPoint(box: Box, point: Point, tolerance = 0): boolean
     point.y >= box.y - tolerance &&
     point.y <= box.y + box.height + tolerance
   )
+}
+
+/**
+ * Whether a point lies inside the ellipse inscribed in a box, allowing `tolerance` Board units
+ * beyond its outline.
+ */
+export function ellipseContainsPoint(box: Box, point: Point, tolerance = 0): boolean {
+  const rx = box.width / 2 + tolerance
+  const ry = box.height / 2 + tolerance
+  if (rx <= 0 || ry <= 0) return false
+  const dx = (point.x - (box.x + box.width / 2)) / rx
+  const dy = (point.y - (box.y + box.height / 2)) / ry
+  return dx * dx + dy * dy <= 1
+}
+
+/** Whether a point hits a Shape: its box for rectangles, its outline and interior for ellipses. */
+export function shapeContainsPoint(shape: Shape, point: Point, tolerance = 0): boolean {
+  switch (shape.kind) {
+    case 'rectangle':
+      return boxContainsPoint(shape, point, tolerance)
+    case 'ellipse':
+      return ellipseContainsPoint(shape, point, tolerance)
+  }
 }
 
 /** Whether two boxes overlap with a non-empty area. Boxes that only touch do not overlap. */

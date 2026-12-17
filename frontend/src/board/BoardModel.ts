@@ -1,7 +1,7 @@
-import { generateKeyBetween } from 'fractional-indexing'
+import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing'
 import * as Y from 'yjs'
-import { boxContainsPoint, boxesOverlap } from './geometry'
-import type { Box, BoxChange, Point, RectangleShape, Shape, ShapeInput, Style } from './types'
+import { boxesOverlap, shapeContainsPoint } from './geometry'
+import type { Box, BoxChange, Point, Shape, ShapeInput, Style } from './types'
 
 /** Extra reach, in Board units, around a Shape's box when hit-testing a pointer. */
 const HIT_TOLERANCE = 4
@@ -117,6 +117,28 @@ export class BoardModel {
     })
   }
 
+  /**
+   * Move Shapes above every other Shape as one Commit. Their relative order is kept. Keys are
+   * generated above the current maximum; equal keys from concurrent changes are ordered by ID.
+   */
+  bringToFront(ids: readonly string[]): void {
+    const selected = this.liveInStackOrder(ids)
+    if (selected.length === 0) return
+    const keys = generateNKeysBetween(this.topOrder(), null, selected.length)
+    this.setOrders(selected, keys)
+  }
+
+  /**
+   * Move Shapes below every other Shape as one Commit. Their relative order is kept. Keys are
+   * generated below the current minimum; equal keys from concurrent changes are ordered by ID.
+   */
+  sendToBack(ids: readonly string[]): void {
+    const selected = this.liveInStackOrder(ids)
+    if (selected.length === 0) return
+    const keys = generateNKeysBetween(null, this.bottomOrder(), selected.length)
+    this.setOrders(selected, keys)
+  }
+
   /** Delete Shapes as one Commit. IDs that are already gone are ignored. */
   deleteShapes(ids: readonly string[]): void {
     const present = ids.filter((id) => this.shapes.has(id))
@@ -129,10 +151,10 @@ export class BoardModel {
     })
   }
 
-  /** Shapes whose box (plus a small tolerance) contains the point, topmost first. */
+  /** Shapes that contain the point (plus a small tolerance), topmost first. */
   shapesAtPoint(point: Point): Shape[] {
     return this.getShapes()
-      .filter((shape) => boxContainsPoint(shape, point, HIT_TOLERANCE))
+      .filter((shape) => shapeContainsPoint(shape, point, HIT_TOLERANCE))
       .reverse()
   }
 
@@ -228,6 +250,26 @@ export class BoardModel {
     return shapes.length > 0 ? shapes[shapes.length - 1].order : null
   }
 
+  private bottomOrder(): string | null {
+    const shapes = this.getShapes()
+    return shapes.length > 0 ? shapes[0].order : null
+  }
+
+  /** The live Shapes among the IDs, in their current stacking order. */
+  private liveInStackOrder(ids: readonly string[]): Shape[] {
+    const wanted = new Set(ids)
+    return this.getShapes().filter((shape) => wanted.has(shape.id))
+  }
+
+  /** Give each Shape the matching key, as one Commit. Shapes that are gone are skipped. */
+  private setOrders(shapes: readonly Shape[], keys: readonly string[]): void {
+    this.commit(() => {
+      shapes.forEach((shape, i) => {
+        this.entryOf(shape.id)?.set('order', keys[i])
+      })
+    })
+  }
+
   private notify(changedIds: Set<string>): void {
     if (changedIds.size === 0) return
     for (const listener of this.listeners) listener(changedIds)
@@ -274,18 +316,21 @@ function compareShapes(a: Shape, b: Shape): number {
 function readShape(id: string, entry: Y.Map<unknown>): Shape | undefined {
   switch (entry.get('kind')) {
     case 'rectangle':
-      return readRectangle(id, entry)
+      return readBoxShape(id, entry, 'rectangle')
+    case 'ellipse':
+      return readBoxShape(id, entry, 'ellipse')
     default:
       return undefined
   }
 }
 
-function readRectangle(id: string, entry: Y.Map<unknown>): RectangleShape | undefined {
+/** A Shape whose geometry is just its box (rectangle, ellipse). */
+function readBoxShape(id: string, entry: Y.Map<unknown>, kind: 'rectangle' | 'ellipse'): Shape | undefined {
   const box = readBox(entry)
   const style = readStyle(entry)
   const order = entry.get('order')
   if (!box || !style || typeof order !== 'string') return undefined
-  return { id, kind: 'rectangle', order, ...box, ...style }
+  return { id, kind, order, ...box, ...style }
 }
 
 function readBox(entry: Y.Map<unknown>): Box | undefined {

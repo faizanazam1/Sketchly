@@ -1,8 +1,9 @@
-import { DEFAULT_STYLE, type BoardModel } from '../board/BoardModel'
+import type { BoardModel } from '../board/BoardModel'
 import { boxOfPoints, mapPoint } from '../board/arrows'
 import { inflate, unionBoxes } from '../board/geometry'
-import type { ArrowShape, Box, Point, Shape, ShapeKind, ShapeProps, Style } from '../board/types'
+import type { Box, Point, Shape, ShapeKind, ShapeProps, Style } from '../board/types'
 import type { Presence } from '../presence/Presence'
+import { arrowWithEnds, bodyOfGesture, resolveRemotePreviews, type DraftKind } from '../presence/preview'
 import { DEFAULT_TOOL, findTool, type ToolId } from '../tools/registry'
 import { Selection } from '../tools/selection'
 import {
@@ -22,7 +23,7 @@ import {
   sameCamera,
   screenToBoard,
 } from './Camera'
-import { Renderer, type Scene, arrowHeadSize, draftBounds, paintedBounds, remoteOverlayBox } from './Renderer'
+import { ARROW_DRAFT_SLACK, Renderer, type Scene, draftBounds, paintedBounds, remoteOverlayBox } from './Renderer'
 import { TextEditor } from './TextEditor'
 
 /** What the toolbar shows. Replaced (not mutated) on every change. */
@@ -215,6 +216,7 @@ export class BoardView {
     if (id === this.toolId) return
     this.gesture?.cancel()
     this.gesture = null
+    this.presence?.setPreview(null)
     this.toolId = id
     this.scheduleDraw()
     this.publish()
@@ -332,6 +334,7 @@ export class BoardView {
     }
     const selectionBounds = selected.length > 0 ? unionBoxes(selected) : null
     const remotes = this.presence?.remotes() ?? []
+    const previews = resolveRemotePreviews(remotes, (id) => this.board.getShape(id))
     const scene: Scene = {
       shapes,
       selectedIds,
@@ -342,11 +345,12 @@ export class BoardView {
       highlightId: overlay.highlightId ?? null,
       arrowDraft: overlay.arrowPreview?.id === null ? overlay.arrowPreview : null,
       editingId: this.editor?.shapeId ?? null,
+      previews,
     }
     // The text box follows the camera and the Shape's box, so it is placed on every paint.
     this.editor?.position()
     // The remote overlay is part of the overlay region, so a presence change repaints its old and new places.
-    const overlayBox = overlayRegion(scene, selected, remoteOverlayBox(camera, remotes, shapes))
+    const overlayBox = overlayRegion(scene, selected, remoteOverlayBox(camera, remotes, shapes, previews))
     if (!sameOptionalBox(overlayBox, this.paintedOverlay)) {
       if (this.paintedOverlay) dirty.push(this.paintedOverlay)
       if (overlayBox) dirty.push(overlayBox)
@@ -443,6 +447,16 @@ export class BoardView {
     return { x: board.x, y: board.y, pressure }
   }
 
+  /**
+   * Publish what the gesture in progress is showing, so other Participants see it before release.
+   * Presence throttles and heartbeats it; a gesture that shows nothing to others publishes nothing.
+   */
+  private publishPreview(): void {
+    if (!this.gesture) return
+    const draft: DraftKind | null = this.toolId === 'rectangle' || this.toolId === 'ellipse' ? this.toolId : null
+    this.presence?.setPreview(bodyOfGesture(this.gesture.overlay, draft))
+  }
+
   private context(): ToolContext {
     return {
       board: this.board,
@@ -481,6 +495,7 @@ export class BoardView {
     const modifiers: Modifiers = { shift: event.shiftKey }
     this.mode = { kind: 'tool', pointerId: event.pointerId }
     this.gesture = this.activeTool.start(this.context(), this.sampleOf(event), modifiers)
+    this.publishPreview()
     this.scheduleDraw()
   }
 
@@ -506,6 +521,7 @@ export class BoardView {
         if (samples.length > 0) for (const sample of samples) this.gesture.move(this.sampleOf(sample))
         else this.gesture.move(this.sampleOf(event))
       }
+      this.publishPreview()
       this.scheduleDraw()
     }
   }
@@ -534,6 +550,8 @@ export class BoardView {
       this.mode = { kind: 'idle' }
       if (cancelled) gesture?.cancel()
       else gesture?.release(this.sampleOf(event))
+      // The Commit (if any) is already written; the Preview is cleared in the same moment.
+      this.presence?.setPreview(null)
       this.scheduleDraw()
       this.publish()
     } else if (mode.kind === 'pan' && mode.pointerId === event.pointerId) {
@@ -552,6 +570,7 @@ export class BoardView {
     if (this.mode.kind === 'tool') {
       this.gesture?.cancel()
       this.gesture = null
+      this.presence?.setPreview(null)
       this.scheduleDraw()
     }
     const [first, second] = [...this.pointers.values()]
@@ -624,22 +643,12 @@ function styleOf(shape: Shape): Style {
 function applyOverlay(shape: Shape, overlay: Overlay): Shape {
   if (shape.kind === 'arrow') {
     const preview = overlay.arrowPreview
-    if (preview && preview.id === shape.id) return withEnds(shape, preview.start, preview.end)
+    if (preview && preview.id === shape.id) return arrowWithEnds(shape, preview.start, preview.end)
     const box = overlay.geometry.get(shape.id)
-    return box ? withEnds(shape, mapPoint(shape.start, shape, box), mapPoint(shape.end, shape, box)) : shape
+    return box ? arrowWithEnds(shape, mapPoint(shape.start, shape, box), mapPoint(shape.end, shape, box)) : shape
   }
   const box = overlay.geometry.get(shape.id)
   return box ? { ...shape, ...box } : shape
-}
-
-/** An arrow drawn between the given points. Attachment is not previewed. */
-function withEnds(shape: ArrowShape, start: Point, end: Point): ArrowShape {
-  return {
-    ...shape,
-    ...boxOfPoints([start, end]),
-    start: { x: start.x, y: start.y, attached: false },
-    end: { x: end.x, y: end.y, attached: false },
-  }
 }
 
 /** IDs whose painted box a gesture's overlay can change: moved or previewed Shapes. */
@@ -648,9 +657,6 @@ function overlayIdsOf(overlay: Overlay): Set<string> {
   if (overlay.arrowPreview?.id) ids.add(overlay.arrowPreview.id)
   return ids
 }
-
-/** Extra room, in Board units, around an arrow draft so its arrowhead is repainted. */
-const ARROW_DRAFT_SLACK = arrowHeadSize(DEFAULT_STYLE.strokeWidth) + DEFAULT_STYLE.strokeWidth
 
 /** The union of everything the overlay paints: selection outline and handles, gesture outline. */
 function overlayRegion(scene: Scene, selected: readonly Shape[], remote: Box | null): Box | null {

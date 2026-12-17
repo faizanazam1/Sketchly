@@ -200,3 +200,20 @@ What exists after ticket 02, and where it departs from the text above:
 - `canvas/paint.ts` holds the per-kind drawing (`paintShape`, `paintArrow`, `paintStroke`, `arrowHeadPoints`). The Renderer keeps the overlays and calls these.
 - `ui/ExportMenu.tsx` is on the Board page for every role. Export covers the selection if one exists, otherwise the whole Board. It is disabled on an empty Board.
 - Tests: `frontend/src/export/export.test.ts` (SVG structure, escaping, viewBox, selection, empty Board) and `frontend/e2e/export.spec.ts` (downloads, 2x dimensions, selection, Viewer, empty Board).
+
+## Implementation status (ticket 10)
+
+- Previews travel through Presence (`presence/Presence.ts`, `presence/preview.ts`) and never touch the Board. `PresenceState.preview` is the wire type: a `Preview` is one of four bodies plus a `seq` that Presence bumps on every publish:
+  - `stroke`: the last 500 points of an in-progress freehand stroke (`[x, y, pressure]`, rounded to 0.01) and its width;
+  - `shapes`: the geometry `{id, x, y, width, height}` of Shapes being moved or resized (at most 500);
+  - `outline`: a rectangle or ellipse draft box (the tool decides the kind);
+  - `arrow`: an arrow draft (`id` null) or one dragged arrow end (`id` set).
+- `BoardView` publishes what the active gesture overlay shows (`bodyOfGesture`) on every tool press and move. Marquee and other gestures that show nothing to others publish nothing. Release and cancel clear the Preview at once, after the Commit has been written.
+- `Presence.setPreview` goes through the 33 ms throttle. While a Preview is set, a one-second heartbeat republishes it, so a still pointer still refreshes it. `pausePublishing(true)` is a test seam that stops all publishing, heartbeats included.
+- Receivers validate every Preview (`parsePreview`). A malformed Preview, or one over the size caps, makes that Participant's whole state malformed, as before. Receivers stamp each new `seq` with their own clock. A Preview is hidden 5 s after its last change (`PREVIEW_TTL_MS`), and a timer repaints when the next one expires.
+- Rendering: `canvas/Renderer.ts` draws a remote stroke with `paintStroke` in the sender's colour, and moved or resized Shapes as copies through `paintShape` at 50% opacity, with a dashed outline. Drafts are dashed outlines and arrows at 60% opacity. `previewBox` gives their bounds, and `remoteOverlayBox` includes them, so presence changes repaint only the regions that changed.
+- The Board is never changed by a Preview. The Playwright spec checks Bob's Board positions before release.
+- Tests:
+  - `frontend/src/presence/preview.test.ts`: parsing and caps, the sender's body, expiry (pure), resolution into ghosts.
+  - `frontend/src/presence/Presence.test.ts` (`Presence previews`): publish and clear, the heartbeat, the expiry on the receiver's clock (fake timers), and resume after a pause.
+  - `frontend/e2e/previews.spec.ts`: a drag Preview before and after release, a freehand stroke in progress, a frozen sender hidden within about 6 s, and a sender leaving mid-gesture.

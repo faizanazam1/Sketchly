@@ -92,7 +92,8 @@ What exists after ticket 02, and where it departs from the text above:
 
 - Migration `0002_boards` (`backend/alembic/versions/0002_boards.py`) creates `boards`, `snapshots` and `update_log`.
   The update payload column is named `"update"` (quoted, because `UPDATE` is a reserved word).
-  Snapshots are not written yet; the live copy is rebuilt from the update log. Compaction is ticket 13.
+  Ticket 13 added batched log writes (flushed about once a second and on shutdown), snapshots, and compaction
+  (threshold `COMPACTION_THRESHOLD`, default 500; flush interval `FLUSH_INTERVAL_SECONDS`, default 1). See `live.py`.
 - `POST /api/boards` is in `backend/src/sketchly/app.py`. Hashes are `sha256(secret).hexdigest()`.
 - `/api/ws` is in `backend/src/sketchly/ws.py`; the live registry is `backend/src/sketchly/live.py`.
   The server replies `pong` to `ping`. It refuses updates from Viewers with `refused` / `viewer`, which is
@@ -105,6 +106,7 @@ What exists after ticket 02, and where it departs from the text above:
 - Test hook: `window.__sketchly = { board }` exists only in development and test builds.
 - Tests:
   - `backend/tests/test_boards_http.py`: the Board response, hashes only in the DB, no secrets in logs.
-  - `frontend/tests/server/`: `npm run test:server`. `globalSetup.ts` creates a throwaway database, migrates it,
+  - `backend/tests/test_compaction.py`: flush, compaction and the join-during-final-save race.
+  - `frontend/tests/server/`: `npm run test:server` (the global server runs with `COMPACTION_THRESHOLD=20` and `FLUSH_INTERVAL_SECONDS=0.05`). `globalSetup.ts` creates a throwaway database, migrates it,
     starts uvicorn on a free port, and tears all of it down. Tests restart the server to show reloading from Postgres.
   - `frontend/e2e/`: Playwright. The webServer recreates `sketchly_e2e`, runs `alembic upgrade head`, then serves.

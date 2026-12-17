@@ -125,7 +125,7 @@ async def _handle_binary(
     if participant.role != "editor":
         participant.outbox.put_nowait(json.dumps({"type": "refused", "reason": "viewer"}))
         return
-    await live.apply_update(registry.pool, update)
+    live.apply_update(update)
     live.broadcast(participant, create_update_message(update))
 
 

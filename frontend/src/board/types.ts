@@ -11,6 +11,12 @@ export interface Box {
   readonly height: number
 }
 
+/** A position in Board coordinates. */
+export interface Point {
+  readonly x: number
+  readonly y: number
+}
+
 export interface Style {
   readonly strokeColor: string
   readonly fillColor: string
@@ -34,3 +40,8 @@ export type ShapeKind = Shape['kind']
 
 /** Input for creating a Shape. Style fields default when omitted. */
 export type ShapeInput = { readonly kind: 'rectangle' } & Box & Partial<Style>
+
+/** New geometry for one Shape, used by `transformShapes`. */
+export interface BoxChange extends Box {
+  readonly id: string
+}

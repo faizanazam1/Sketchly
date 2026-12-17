@@ -1,0 +1,79 @@
+import { useEffect, useSyncExternalStore } from 'react'
+import type { BoardView } from '../canvas/BoardView'
+import { TOOLS } from '../tools/registry'
+
+interface ToolbarProps {
+  readonly view: BoardView
+}
+
+/**
+ * Tool buttons, undo, redo and delete, plus the keyboard shortcuts for them. The tools come from
+ * the registry, so a new tool appears here with no changes to this component.
+ */
+export function Toolbar({ view }: ToolbarProps) {
+  const state = useSyncExternalStore(view.subscribe, view.getState)
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isTyping(event.target)) return
+      const key = event.key.toLowerCase()
+      if (event.ctrlKey || event.metaKey) {
+        if (key === 'z') {
+          event.preventDefault()
+          if (event.shiftKey) view.redo()
+          else view.undo()
+        } else if (key === 'y') {
+          event.preventDefault()
+          view.redo()
+        }
+        return
+      }
+      if (event.altKey) return
+      if (key === 'delete' || key === 'backspace') {
+        event.preventDefault()
+        view.deleteSelection()
+        return
+      }
+      const tool = TOOLS.find((candidate) => candidate.shortcut === key)
+      if (tool) view.chooseTool(tool.id)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [view])
+
+  return (
+    <div role="toolbar" aria-label="Board tools" style={{ display: 'flex', gap: 8, margin: '8px 0' }}>
+      {TOOLS.map((tool) => (
+        <button
+          key={tool.id}
+          type="button"
+          data-testid={`tool-${tool.id}`}
+          aria-pressed={state.toolId === tool.id}
+          title={`${tool.label} (${tool.shortcut.toUpperCase()})`}
+          onClick={() => view.chooseTool(tool.id)}
+        >
+          {tool.label}
+        </button>
+      ))}
+      <button type="button" data-testid="undo" disabled={!state.canUndo} onClick={() => view.undo()}>
+        Undo
+      </button>
+      <button type="button" data-testid="redo" disabled={!state.canRedo} onClick={() => view.redo()}>
+        Redo
+      </button>
+      <button
+        type="button"
+        data-testid="delete"
+        disabled={state.selectedCount === 0}
+        onClick={() => view.deleteSelection()}
+      >
+        Delete
+      </button>
+    </div>
+  )
+}
+
+function isTyping(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
+}

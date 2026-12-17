@@ -1,11 +1,28 @@
 import { generateKeyBetween } from 'fractional-indexing'
 import * as Y from 'yjs'
-import type { Box, RectangleShape, Shape, ShapeInput, Style } from './types'
+import { boxContainsPoint, boxesOverlap } from './geometry'
+import type { Box, BoxChange, Point, RectangleShape, Shape, ShapeInput, Style } from './types'
+
+/** Extra reach, in Board units, around a Shape's box when hit-testing a pointer. */
+const HIT_TOLERANCE = 4
 
 /** Called after each transaction with the IDs of the Shapes it changed (local or remote). */
 export type ShapeChangeListener = (changedIds: ReadonlySet<string>) => void
 
 const SHAPES_KEY = 'shapes'
+/**
+ * Yjs types the undo scope and change sets with `YEvent<any>`, which no concrete map event
+ * satisfies under strict function types. Only identity matters here.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type TrackedType = Y.AbstractType<Y.YEvent<any>>
+/**
+ * Delete tombstones: one key per delete Commit, `<shape id>|<random>`. They are tracked by undo
+ * together with the Shape entries, so undoing a delete removes its own tombstone only. While any
+ * tombstone exists for a Shape, the Shape stays deleted on every copy (delete wins).
+ */
+const TOMBSTONES_KEY = 'deletions'
+const TOMBSTONE_SEPARATOR = '|'
 
 const DEFAULT_STYLE: Style = {
   strokeColor: '#1e1e1e',
@@ -24,19 +41,27 @@ export class BoardModel {
   readonly doc: Y.Doc
 
   private readonly shapes: Y.Map<unknown>
+  private readonly tombstones: Y.Map<unknown>
+  /** Both maps are tracked by undo: an undone delete also removes its own tombstone. */
+  private readonly scope: TrackedType[]
   private readonly origin: object = {}
+  /** Origin of the transactions that re-apply deletes after a revival. Not tracked by undo. */
+  private readonly enforcer: object = {}
   private readonly undoManager: Y.UndoManager
   private readonly listeners = new Set<ShapeChangeListener>()
 
   constructor(doc: Y.Doc = new Y.Doc()) {
     this.doc = doc
     this.shapes = doc.getMap<unknown>(SHAPES_KEY)
-    this.undoManager = new Y.UndoManager(this.shapes, {
+    this.tombstones = doc.getMap<unknown>(TOMBSTONES_KEY)
+    this.scope = [this.shapes, this.tombstones] as unknown as TrackedType[]
+    this.undoManager = new Y.UndoManager(this.scope, {
       trackedOrigins: new Set([this.origin]),
       // Every Commit is its own undo step, so no time-based merging.
       captureTimeout: 0,
     })
     this.shapes.observeDeep((events) => this.notify(changedIdsOf(this.shapes, events)))
+    doc.on('afterTransaction', this.enforceDeletes)
   }
 
   /** Create a Shape on top of the stack as one Commit. Returns the new Shape's ID. */
@@ -57,6 +82,63 @@ export class BoardModel {
       entry.set('order', order)
     })
     return id
+  }
+
+  /**
+   * Move and resize several Shapes as one Commit. Changes for Shapes that are no longer
+   * present (deleted by anyone) are dropped, never re-created.
+   */
+  transformShapes(changes: readonly BoxChange[]): void {
+    const live = changes.filter((change) => this.getShape(change.id) !== undefined)
+    if (live.length === 0) return
+    this.commit(() => {
+      for (const change of live) {
+        const entry = this.entryOf(change.id)
+        entry?.set('x', change.x)
+        entry?.set('y', change.y)
+        entry?.set('width', change.width)
+        entry?.set('height', change.height)
+      }
+    })
+  }
+
+  /** Set style properties on several Shapes as one Commit. Missing Shapes are skipped. */
+  updateShapes(ids: readonly string[], props: Partial<Style>): void {
+    const live = ids.filter((id) => this.getShape(id) !== undefined)
+    if (live.length === 0 || Object.keys(props).length === 0) return
+    this.commit(() => {
+      for (const id of live) {
+        const entry = this.entryOf(id)
+        if (!entry) continue
+        for (const [key, value] of Object.entries(props)) {
+          if (value !== undefined) entry.set(key, value)
+        }
+      }
+    })
+  }
+
+  /** Delete Shapes as one Commit. IDs that are already gone are ignored. */
+  deleteShapes(ids: readonly string[]): void {
+    const present = ids.filter((id) => this.shapes.has(id))
+    if (present.length === 0) return
+    this.commit(() => {
+      for (const id of present) {
+        this.shapes.delete(id)
+        this.tombstones.set(`${id}${TOMBSTONE_SEPARATOR}${crypto.randomUUID()}`, true)
+      }
+    })
+  }
+
+  /** Shapes whose box (plus a small tolerance) contains the point, topmost first. */
+  shapesAtPoint(point: Point): Shape[] {
+    return this.getShapes()
+      .filter((shape) => boxContainsPoint(shape, point, HIT_TOLERANCE))
+      .reverse()
+  }
+
+  /** Shapes whose box overlaps the rectangle, in stacking order (bottom first). */
+  shapesInRect(rect: Box): Shape[] {
+    return this.getShapes().filter((shape) => boxesOverlap(shape, rect))
   }
 
   undo(): void {
@@ -119,6 +201,28 @@ export class BoardModel {
     this.doc.transact(change, this.origin)
   }
 
+  /** The Shape's Yjs entry, if the ID maps to a valid Shape right now. */
+  private entryOf(id: string): Y.Map<unknown> | undefined {
+    const value = this.shapes.get(id)
+    return value instanceof Y.Map && this.getShape(id) !== undefined ? value : undefined
+  }
+
+  /**
+   * After any change: a Shape that still has a delete tombstone must not be visible, even when
+   * an undo or a concurrent edit revived its entry. The enforcing deletes are not tracked by undo.
+   */
+  private readonly enforceDeletes = (transaction: Y.Transaction): void => {
+    if (transaction.origin === this.enforcer) return
+    if (!this.scope.some((type) => transaction.changed.has(type))) return
+    const deleted = new Set<string>()
+    this.tombstones.forEach((_value, key) => deleted.add(idOfTombstone(key)))
+    const revived = [...deleted].filter((id) => this.shapes.has(id))
+    if (revived.length === 0) return
+    this.doc.transact(() => {
+      for (const id of revived) this.shapes.delete(id)
+    }, this.enforcer)
+  }
+
   private topOrder(): string | null {
     const shapes = this.getShapes()
     return shapes.length > 0 ? shapes[shapes.length - 1].order : null
@@ -154,6 +258,11 @@ function changedIdsOf(shapes: Y.Map<unknown>, events: Y.YEvent<Y.AbstractType<un
     }
   }
   return ids
+}
+
+function idOfTombstone(key: string): string {
+  const separator = key.indexOf(TOMBSTONE_SEPARATOR)
+  return separator < 0 ? key : key.slice(0, separator)
 }
 
 function compareShapes(a: Shape, b: Shape): number {

@@ -37,6 +37,7 @@ async function controlNetwork(page: Page): Promise<Network> {
 
 /** Draw a rectangle with a press, drag and release on the Board canvas. */
 async function drawRectangle(page: Page, offsetX = 100): Promise<void> {
+  await page.keyboard.press('r')
   const canvas = page.getByTestId('board-canvas')
   const box = await canvas.boundingBox()
   if (!box) throw new Error('canvas has no layout box')

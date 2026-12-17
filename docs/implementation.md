@@ -110,3 +110,11 @@ What exists after ticket 02, and where it departs from the text above:
   - `frontend/tests/server/`: `npm run test:server` (the global server runs with `COMPACTION_THRESHOLD=20` and `FLUSH_INTERVAL_SECONDS=0.05`). `globalSetup.ts` creates a throwaway database, migrates it,
     starts uvicorn on a free port, and tears all of it down. Tests restart the server to show reloading from Postgres.
   - `frontend/e2e/`: Playwright. The webServer recreates `sketchly_e2e`, runs `alembic upgrade head`, then serves.
+
+## Implementation status (ticket 04)
+
+- Board model adds `transformShapes`, `updateShapes`, `deleteShapes`, `shapesAtPoint` and `shapesInRect`.
+  Deleting also writes a tombstone key `<shape id>|<random>` to the `deletions` map. Undo tracks that map with the Shapes, so undoing a delete removes its own tombstone. A Shape with any remaining tombstone is removed again after each change (untracked), which keeps it deleted on every copy.
+- `fingerprint()` is over encoded bytes. Copies with identical Shapes can encode differently, so compare decoded state where exact equality matters.
+- Tools live in `frontend/src/tools/`. `registry.ts` lists them, and each one is a `ToolDefinition` with `start(context, point, modifiers)` returning a gesture. Gestures commit once on release. `selectTool.ts` handles move, resize, marquee and shift-click. Selection is local (`tools/selection.ts`).
+- `frontend/src/canvas/BoardView.ts` routes pointer events and holds the selection. `frontend/src/ui/Toolbar.tsx` holds the toolbar and its keyboard shortcuts. The test hook exposes `window.__sketchly.selectedIds()`.

@@ -1,7 +1,8 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { BoardView } from '../canvas/BoardView'
 import type { BoardModel } from '../board/BoardModel'
+import { Toolbar } from '../ui/Toolbar'
 import ConnectionBanner from '../sync/ConnectionBanner'
 import { useBoardConnection } from '../sync/useBoardConnection'
 import NotFoundPage from './NotFoundPage'
@@ -17,7 +18,7 @@ export interface BoardLinks {
 declare global {
   interface Window {
     /** Test hook: present only in development and test builds. */
-    __sketchly?: { board: BoardModel }
+    __sketchly?: { board: BoardModel; selectedIds: () => string[] }
   }
 }
 
@@ -52,25 +53,31 @@ function BoardSession({ secret, links }: { secret: string; links?: BoardLinks })
 
 function BoardCanvas({ board }: { board: BoardModel }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const [view, setView] = useState<BoardView | null>(null)
 
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
     const view = new BoardView(canvas, board)
+    setView(view)
     if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
-      window.__sketchly = { board }
+      window.__sketchly = { board, selectedIds: () => view.selection.list() }
     }
     return () => {
+      setView(null)
       view.dispose()
       if (window.__sketchly?.board === board) delete window.__sketchly
     }
   }, [board])
 
   return (
-    <canvas
-      ref={canvasRef}
-      data-testid="board-canvas"
-      style={{ display: 'block', width: '100%', height: '80vh', touchAction: 'none' }}
-    />
+    <>
+      {view && <Toolbar view={view} />}
+      <canvas
+        ref={canvasRef}
+        data-testid="board-canvas"
+        style={{ display: 'block', width: '100%', height: '80vh', touchAction: 'none' }}
+      />
+    </>
   )
 }

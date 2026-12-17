@@ -39,6 +39,8 @@ export interface ViewState {
   readonly selectedFontSize: number | null
   /** Colour of the first selected Shape when it is a sticky note, else null. */
   readonly selectedStickyColor: string | null
+  /** Why this Participant cannot change the Board right now, or null when it can. */
+  readonly readOnlyReason: string | null
 }
 
 /** Timings and counts of repaints since the last reset. Read by the development test hook. */
@@ -110,6 +112,8 @@ export class BoardView {
   /** The last style chosen in the Style panel; applied to new Shapes. Empty means Board defaults. */
   private newShapeStyle: ShapeProps = {}
   private editor: TextEditor | null = null
+  /** Why the Board is read-only for this Participant (a Viewer, a Locked Board...), or null. */
+  private readOnlyReason: string | null = null
 
   /**
    * Repaint bookkeeping. `paintedBounds` holds each Shape's painted box in Board units, as last
@@ -199,20 +203,46 @@ export class BoardView {
 
   /** Set style properties on the selection as one Commit, and make them the style of new Shapes. */
   applyStyle(props: ShapeProps): void {
+    if (this.readOnly) return
     this.newShapeStyle = { ...this.newShapeStyle, ...props }
     this.board.updateShapes(this.selection.list(), props)
   }
 
   bringToFront(): void {
+    if (this.readOnly) return
     this.board.bringToFront(this.selection.list())
   }
 
   sendToBack(): void {
+    if (this.readOnly) return
     this.board.sendToBack(this.selection.list())
+  }
+
+  /**
+   * Set why this Participant cannot change the Board, or null when it can. While a reason is set
+   * only the select tool is active, and every command that would write to the Board is ignored.
+   */
+  setReadOnlyReason(reason: string | null): void {
+    if (reason === this.readOnlyReason) return
+    this.readOnlyReason = reason
+    if (reason !== null) {
+      this.endEditing()
+      this.gesture?.cancel()
+      this.gesture = null
+      this.toolId = 'select'
+    }
+    this.scheduleDraw()
+    this.publish()
+  }
+
+  /** True while this Participant may not change the Board. */
+  get readOnly(): boolean {
+    return this.readOnlyReason !== null
   }
 
   chooseTool(id: ToolId): void {
     if (id === this.toolId) return
+    if (this.readOnly && id !== 'select') return
     this.gesture?.cancel()
     this.gesture = null
     this.toolId = id
@@ -221,15 +251,18 @@ export class BoardView {
   }
 
   undo(): void {
+    if (this.readOnly) return
     this.board.undo()
   }
 
   redo(): void {
+    if (this.readOnly) return
     this.board.redo()
   }
 
   /** Delete the selected Shapes as one Commit and clear the selection. */
   deleteSelection(): void {
+    if (this.readOnly) return
     const ids = this.selection.list()
     if (ids.length === 0) return
     this.board.deleteShapes(ids)
@@ -241,6 +274,7 @@ export class BoardView {
    * other kinds.
    */
   beginEditing(id: string): void {
+    if (this.readOnly) return
     const shape = this.board.getShape(id)
     if (!shape || (shape.kind !== 'text' && shape.kind !== 'sticky')) return
     this.endEditing()
@@ -300,6 +334,7 @@ export class BoardView {
       selectedKind: shape?.kind ?? null,
       selectedFontSize: shape?.kind === 'text' || shape?.kind === 'sticky' ? shape.fontSize : null,
       selectedStickyColor: shape?.kind === 'sticky' ? shape.stickyColor : null,
+      readOnlyReason: this.readOnlyReason,
     }
   }
 
@@ -450,6 +485,7 @@ export class BoardView {
       newShapeStyle: this.newShapeStyle,
       edit: (id) => this.beginEditing(id),
       unitsPerPixel: this.camera.unitsPerPixel,
+      readOnly: this.readOnly,
     }
   }
 

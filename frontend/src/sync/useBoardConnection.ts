@@ -5,10 +5,18 @@ import { webSocketUrl } from '../api'
 import { apiBaseUrl } from '../config'
 import { waitForServer } from '../health'
 import * as localCopy from './localCopy'
-import { WebsocketProvider, type ProviderStatus, type SessionInfo } from './WebsocketProvider'
+import {
+  WebsocketProvider,
+  type ProviderStatus,
+  type SessionInfo,
+  type RefusalReason,
+} from './WebsocketProvider'
 
 /** What the user sees about the connection: the banner's three states. */
 export type ConnectionState = 'connected' | 'connecting' | 'offline'
+
+/** The role this tab acts with: from the server's session message, else the role remembered for the link. */
+export type ParticipantRole = 'editor' | 'viewer'
 
 export type BoardConnection =
   | { readonly phase: 'loading' }
@@ -19,6 +27,9 @@ export type BoardConnection =
       readonly board: BoardModel
       readonly status: ConnectionState
       readonly session: SessionInfo | null
+      readonly role: ParticipantRole
+      /** The server's latest `refused` reason for this tab's updates, until the next one. */
+      readonly refusal: RefusalReason | null
       /** Presence for this Board; the provider owns it and removes this tab's state on destroy. */
       readonly awareness: Awareness
     }
@@ -31,6 +42,8 @@ type Internal =
       readonly board: BoardModel
       readonly providerStatus: ProviderStatus
       readonly session: SessionInfo | null
+      readonly rememberedRole: ParticipantRole
+      readonly refusal: RefusalReason | null
       readonly awareness: Awareness
     }
 
@@ -59,6 +72,9 @@ export function useBoardConnection(secret: string): BoardConnection {
       await opened.whenLoaded
       if (controller.signal.aborted) return
 
+      const rememberedRole = (await localCopy.getRole(secret)) ?? 'editor'
+      if (controller.signal.aborted) return
+
       provider = new WebsocketProvider({ url: webSocketUrl(), secret, doc: board.doc })
       const current = provider
       current.on('status', (providerStatus) =>
@@ -67,11 +83,25 @@ export function useBoardConnection(secret: string): BoardConnection {
       current.on('session', (session) => {
         setInternal((prev) => (prev.phase === 'ready' ? { ...prev, session } : prev))
         void localCopy.setBoardId(secret, session.boardId)
+        void localCopy.setRole(secret, session.role)
+      })
+      current.on('control', (message) => {
+        if (message.type === 'refused') {
+          setInternal((prev) => (prev.phase === 'ready' ? { ...prev, refusal: message.reason } : prev))
+        }
       })
       current.on('closed', ({ code }) => {
         if (code === 4404) setInternal({ phase: 'notFound' })
       })
-      setInternal({ phase: 'ready', board, providerStatus: current.status, session: null, awareness: current.awareness })
+      setInternal({
+        phase: 'ready',
+        board,
+        providerStatus: current.status,
+        session: null,
+        rememberedRole,
+        refusal: null,
+        awareness: current.awareness,
+      })
     })()
 
     return () => {
@@ -87,6 +117,8 @@ export function useBoardConnection(secret: string): BoardConnection {
     board: internal.board,
     status: online ? internal.providerStatus : 'offline',
     session: internal.session,
+    role: internal.session?.role ?? internal.rememberedRole,
+    refusal: internal.refusal,
     awareness: internal.awareness,
   }
 }

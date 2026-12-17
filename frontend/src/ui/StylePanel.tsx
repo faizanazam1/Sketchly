@@ -56,10 +56,13 @@ export function StylePanel({ view }: StylePanelProps) {
   return (
     <div style={{ height: PANEL_HEIGHT, margin: '8px 0', overflow: 'hidden' }}>
       {current && (
-        <div
+        // A disabled fieldset disables every control in it while the Board is read-only.
+        <fieldset
           role="toolbar"
           aria-label="Style"
-          style={{ display: 'flex', gap: 12, alignItems: 'center', height: '100%' }}
+          disabled={state.readOnlyReason !== null}
+          data-testid="style-panel"
+          style={{ display: 'flex', gap: 12, alignItems: 'center', height: '100%', border: 0, margin: 0, padding: 0 }}
         >
           <span>
             Stroke{' '}
@@ -157,7 +160,7 @@ export function StylePanel({ view }: StylePanelProps) {
               Back
             </button>
           </span>
-        </div>
+        </fieldset>
       )}
     </div>
   )

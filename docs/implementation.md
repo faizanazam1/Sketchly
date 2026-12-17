@@ -200,3 +200,12 @@ What exists after ticket 02, and where it departs from the text above:
 - `canvas/paint.ts` holds the per-kind drawing (`paintShape`, `paintArrow`, `paintStroke`, `arrowHeadPoints`). The Renderer keeps the overlays and calls these.
 - `ui/ExportMenu.tsx` is on the Board page for every role. Export covers the selection if one exists, otherwise the whole Board. It is disabled on an empty Board.
 - Tests: `frontend/src/export/export.test.ts` (SVG structure, escaping, viewBox, selection, empty Board) and `frontend/e2e/export.spec.ts` (downloads, 2x dimensions, selection, Viewer, empty Board).
+
+## Implementation status (ticket 11)
+
+- Viewers: the server refuses every update from a Viewer (`refused` / `viewer`) and never applies, broadcasts or logs it. This covers a Viewer's sync step 2 too. Awareness from Viewers is relayed.
+- Read-only UI: `BoardView.setReadOnlyReason(reason | null)` switches the Board to read-only. Only select stays active, and every write command is ignored. `ToolContext.readOnly` is set while the Board is read-only. The page passes `VIEWER_READ_ONLY_REASON` for Viewers. The reason is shown with `data-testid="read-only-reason"`.
+- Connection hook: `useBoardConnection` returns the role (session role, else the role remembered for the link in `localCopy`) and the latest `refusal`, shown as `refusal-notice`.
+- Links: `localCopy.recordLinkSecrets` stores the Edit and View secrets under each of the Board's three secrets on create. `ui/CopyLinks.tsx` offers "Copy Edit link" and "Copy View link" as the role allows. The Owner link is not offered there.
+- Presence: Viewers show a `viewing` badge in the people list and "(viewing)" beside their cursor (`remoteLabel` in `canvas/Renderer.ts`).
+- Tests: `frontend/tests/server/viewer.test.ts`, `frontend/e2e/viewer.spec.ts`, `frontend/src/tools/readOnly.test.ts`, `frontend/src/canvas/remoteLabel.test.ts`.

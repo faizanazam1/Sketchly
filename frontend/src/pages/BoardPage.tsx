@@ -9,10 +9,12 @@ import { NameDialog } from '../presence/NameDialog'
 import { PeopleList } from '../presence/PeopleList'
 import { Presence, type RemotePresence, type Role } from '../presence/Presence'
 import { loadIdentity, pickColour, saveIdentity, type Identity } from '../presence/identity'
+import { CopyLinks } from '../ui/CopyLinks'
 import { ExportMenu } from '../ui/ExportMenu'
 import { StylePanel } from '../ui/StylePanel'
 import { Toolbar } from '../ui/Toolbar'
 import ConnectionBanner from '../sync/ConnectionBanner'
+import type { RefusalReason } from '../sync/WebsocketProvider'
 import { useBoardConnection } from '../sync/useBoardConnection'
 import NotFoundPage from './NotFoundPage'
 import WakingUpScreen from './WakingUpScreen'
@@ -51,6 +53,15 @@ export default function BoardPage() {
 
 const NO_REMOTES: readonly RemotePresence[] = []
 
+/** Why editing is off, when it is. Other reasons (a Locked Board, an over-size Board) are set here too. */
+const VIEWER_READ_ONLY_REASON = "You're viewing this Board — editing is off"
+
+const REFUSAL_TEXT: Record<RefusalReason, string> = {
+  viewer: 'Your change was not saved: you are viewing this Board.',
+  locked: 'Your change was not saved: this Board is locked.',
+  too_large: 'Your change was not saved: this Board is over its size limit.',
+}
+
 function BoardSession({ secret, links }: { secret: string; links?: BoardLinks }) {
   const connection = useBoardConnection(secret)
   // The identity is read once from this browser; the first visit asks for a name.
@@ -59,6 +70,8 @@ function BoardSession({ secret, links }: { secret: string; links?: BoardLinks })
   if (connection.phase === 'notFound') return <NotFoundPage />
   if (connection.phase === 'waking') return <WakingUpScreen />
   if (connection.phase !== 'ready') return null
+
+  const readOnlyReason = connection.role === 'viewer' ? VIEWER_READ_ONLY_REASON : null
 
   const saveName = (name: string) => {
     const next: Identity = { name, colour: identity?.colour ?? pickColour() }
@@ -70,6 +83,11 @@ function BoardSession({ secret, links }: { secret: string; links?: BoardLinks })
   return (
     <main className="board-page">
       <ConnectionBanner status={connection.status} />
+      {connection.refusal && (
+        <p role="alert" data-testid="refusal-notice">
+          {REFUSAL_TEXT[connection.refusal]}
+        </p>
+      )}
       {links && (
         <nav aria-label="Board links">
           <a data-testid="edit-link" href={links.edit}>Edit link</a>{' '}
@@ -77,13 +95,15 @@ function BoardSession({ secret, links }: { secret: string; links?: BoardLinks })
           <a data-testid="owner-link" href={links.owner}>Owner link</a>
         </nav>
       )}
+      <CopyLinks secret={secret} session={connection.session} role={connection.role} />
       {identity === null ? (
         <NameDialog title="What should others call you?" submitLabel="Continue" onSubmit={saveName} />
       ) : (
         <BoardCanvas
           board={connection.board}
           awareness={connection.awareness}
-          role={connection.session?.role ?? 'editor'}
+          role={connection.role}
+          readOnlyReason={readOnlyReason}
           identity={identity}
           onRename={() => setRenaming(true)}
         />
@@ -105,11 +125,13 @@ interface BoardCanvasProps {
   readonly board: BoardModel
   readonly awareness: Awareness
   readonly role: Role
+  /** Why this Participant cannot change the Board, or null when it can. */
+  readonly readOnlyReason: string | null
   readonly identity: Identity
   readonly onRename: () => void
 }
 
-function BoardCanvas({ board, awareness, role, identity, onRename }: BoardCanvasProps) {
+function BoardCanvas({ board, awareness, role, readOnlyReason, identity, onRename }: BoardCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [view, setView] = useState<BoardView | null>(null)
   const [presence, setPresence] = useState<Presence | null>(null)
@@ -164,8 +186,17 @@ function BoardCanvas({ board, awareness, role, identity, onRename }: BoardCanvas
     presence?.setRole(role)
   }, [presence, role])
 
+  useEffect(() => {
+    view?.setReadOnlyReason(readOnlyReason)
+  }, [view, readOnlyReason])
+
   return (
     <>
+      {readOnlyReason && (
+        <p role="status" data-testid="read-only-reason">
+          {readOnlyReason}
+        </p>
+      )}
       {view && <Toolbar view={view} />}
       {view && <ExportMenu board={board} view={view} />}
       {view && <StylePanel view={view} />}

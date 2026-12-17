@@ -14,10 +14,13 @@ export type { SessionInfo } from './messages'
 
 export type ProviderStatus = 'connecting' | 'connected' | 'offline'
 
+/** Why the server refused an update from this tab. */
+export type RefusalReason = 'viewer' | 'locked' | 'too_large'
+
 /** Server control messages (text frames), see docs/implementation.md. */
 export type ControlMessage =
   | { readonly type: 'lock'; readonly locked: boolean }
-  | { readonly type: 'refused'; readonly reason: 'viewer' | 'locked' | 'too_large' }
+  | { readonly type: 'refused'; readonly reason: RefusalReason }
   | { readonly type: 'overLimit'; readonly overLimit: boolean }
   | { readonly type: 'disconnect'; readonly reason: 'link_replaced' | 'link_expired' | 'deleted' }
 

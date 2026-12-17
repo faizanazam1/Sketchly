@@ -32,7 +32,11 @@ export default function HomePage() {
     setError(null)
     try {
       const board = await createBoard()
-      await localCopy.recordOwnerSecret(board.editSecret, board.ownerSecret)
+      await localCopy.recordLinkSecrets({
+        editSecret: board.editSecret,
+        viewSecret: board.viewSecret,
+        ownerSecret: board.ownerSecret,
+      })
       const origin = window.location.origin
       const links = {
         edit: `${origin}/board#${board.editSecret}`,

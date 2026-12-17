@@ -16,6 +16,13 @@ export interface RemoteView {
   readonly colour: string
   readonly cursor: { readonly x: number; readonly y: number } | null
   readonly selection: readonly string[]
+  /** Viewers are labelled "(viewing)" next to their cursor. Absent means an editor. */
+  readonly role?: 'editor' | 'viewer'
+}
+
+/** The text beside a remote cursor: the name, with "(viewing)" for a Viewer. */
+export function remoteLabel(remote: RemoteView): string {
+  return remote.role === 'viewer' ? `${remote.name} (viewing)` : remote.name
 }
 
 /** Pointer arrow in CSS pixels, tip at the origin. Cursors keep this size at every zoom. */
@@ -58,7 +65,7 @@ export function remoteOverlayBox(camera: CameraState, remotes: readonly RemoteVi
   const unit = 1 / camera.zoom
   for (const remote of remotes) {
     if (remote.cursor) {
-      parts.push(screenBoxToBoard(camera, remoteCursorScreenBox(boardToScreen(camera, remote.cursor), remote.name)))
+      parts.push(screenBoxToBoard(camera, remoteCursorScreenBox(boardToScreen(camera, remote.cursor), remoteLabel(remote))))
     }
     if (remote.selection.length === 0) continue
     const selected = new Set(remote.selection)
@@ -254,7 +261,7 @@ export class Renderer {
   private drawRemoteCursor(remote: RemoteView, camera: CameraState, area: Box, ratio: number): void {
     if (remote.cursor === null) return
     const screen = boardToScreen(camera, remote.cursor)
-    if (!boxesOverlap(remoteCursorScreenBox(screen, remote.name), area)) return
+    if (!boxesOverlap(remoteCursorScreenBox(screen, remoteLabel(remote)), area)) return
     const ctx = this.context
     ctx.save()
     ctx.setTransform(ratio, 0, 0, ratio, screen.x * ratio, screen.y * ratio)
@@ -271,11 +278,12 @@ export class Renderer {
     ctx.stroke()
     ctx.font = '12px system-ui, sans-serif'
     ctx.textBaseline = 'middle'
-    const width = ctx.measureText(remote.name).width + 8
+    const label = remoteLabel(remote)
+    const width = ctx.measureText(label).width + 8
     ctx.fillStyle = remote.colour
     ctx.fillRect(12, 14, width, LABEL_HEIGHT_PX)
     ctx.fillStyle = '#ffffff'
-    ctx.fillText(remote.name, 16, 23)
+    ctx.fillText(label, 16, 23)
     ctx.restore()
   }
 

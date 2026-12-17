@@ -15,6 +15,11 @@ export interface ToolContext {
    * (handle reach, hit tolerance) by it, so they stay the same size on screen.
    */
   readonly unitsPerPixel: number
+  /**
+   * True when this Participant may not change the Board (a Viewer, or a Board that is locked or
+   * over its size limit). Tools then only select; they never start a gesture that writes.
+   */
+  readonly readOnly: boolean
 }
 
 export interface Modifiers {

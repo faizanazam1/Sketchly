@@ -108,3 +108,12 @@
 .board-canvas-area {
   position: relative;
 }
+
+.people__badge {
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: #e9ecef;
+  color: #444;
+  font-size: 11px;
+}

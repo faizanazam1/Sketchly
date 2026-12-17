@@ -11,27 +11,36 @@ interface PeopleListProps {
   readonly onRename: () => void
 }
 
-/** Everyone with the Board open, one entry per tab. This tab is first and marked "you". */
+/** Everyone with the Board open, one entry per tab. This tab is first and marked "you". Viewers get a "viewing" badge. */
 export function PeopleList({ self, selfRole, remotes, onRename }: PeopleListProps) {
   return (
     <aside className="people" aria-label="People on this Board">
       <h2>People</h2>
       <ul data-testid="people-list">
-        <li data-testid="participant" data-self="true">
+        <li data-testid="participant" data-self="true" data-role={selfRole}>
           <span className="people__dot" style={{ background: self.colour }} aria-hidden="true" />
           <button type="button" className="people__name" data-testid="own-name" onClick={onRename}>
             {self.name}
           </button>
-          <span className="people__muted">(you{selfRole === 'viewer' ? ', viewer' : ''})</span>
+          <span className="people__muted">(you)</span>
+          {selfRole === 'viewer' && <ViewingBadge />}
         </li>
         {remotes.map((remote) => (
-          <li key={remote.clientId} data-testid="participant" data-self="false">
+          <li key={remote.clientId} data-testid="participant" data-self="false" data-role={remote.role}>
             <span className="people__dot" style={{ background: remote.colour }} aria-hidden="true" />
             <span>{remote.name}</span>
-            {remote.role === 'viewer' && <span className="people__muted">(viewer)</span>}
+            {remote.role === 'viewer' && <ViewingBadge />}
           </li>
         ))}
       </ul>
     </aside>
+  )
+}
+
+function ViewingBadge() {
+  return (
+    <span className="people__badge" data-testid="viewing-badge">
+      viewing
+    </span>
   )
 }

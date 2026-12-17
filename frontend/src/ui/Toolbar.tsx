@@ -63,22 +63,33 @@ export function Toolbar({ view, keyboard = true }: ToolbarProps) {
           data-testid={`tool-${tool.id}`}
           aria-pressed={state.toolId === tool.id}
           title={`${tool.label} (${tool.shortcut.toUpperCase()})`}
+          disabled={state.readOnlyReason !== null && tool.id !== 'select'}
           onClick={() => view.chooseTool(tool.id)}
           style={state.toolId === tool.id ? { fontWeight: 'bold', outline: '2px solid #4a7bd0' } : undefined}
         >
           {tool.label}
         </button>
       ))}
-      <button type="button" data-testid="undo" disabled={!state.canUndo} onClick={() => view.undo()}>
+      <button
+        type="button"
+        data-testid="undo"
+        disabled={!state.canUndo || state.readOnlyReason !== null}
+        onClick={() => view.undo()}
+      >
         Undo
       </button>
-      <button type="button" data-testid="redo" disabled={!state.canRedo} onClick={() => view.redo()}>
+      <button
+        type="button"
+        data-testid="redo"
+        disabled={!state.canRedo || state.readOnlyReason !== null}
+        onClick={() => view.redo()}
+      >
         Redo
       </button>
       <button
         type="button"
         data-testid="delete"
-        disabled={state.selectedCount === 0}
+        disabled={state.selectedCount === 0 || state.readOnlyReason !== null}
         onClick={() => view.deleteSelection()}
       >
         Delete

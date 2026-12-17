@@ -203,12 +203,33 @@ function moveGesture(context: ToolContext, origin: Point, collapseTo: string | n
   return new MoveGesture(context, origin, snapshot(selectedShapes(context)), collapseTo)
 }
 
+/**
+ * Read-only press: selecting is local, so it still works; nothing here moves, resizes or deletes.
+ * A press on a Shape selects it, and a press on empty space starts a selection box.
+ */
+function startReadOnly(context: ToolContext, point: Point, modifiers: { readonly shift: boolean }): Gesture | null {
+  const { board, selection } = context
+  const hit = board.shapesAtPoint(point, HIT_TOLERANCE_PX * context.unitsPerPixel)[0]
+  if (modifiers.shift) {
+    if (!hit) return new MarqueeGesture(context, point, true, selection.list())
+    selection.toggle(hit.id)
+    return null
+  }
+  if (!hit) {
+    selection.clear()
+    return new MarqueeGesture(context, point, false, [])
+  }
+  selection.set([hit.id])
+  return null
+}
+
 export const selectTool: ToolDefinition<'select'> = {
   id: 'select',
   label: 'Select',
   shortcut: 'v',
   showsSelection: true,
   start(context, point, modifiers) {
+    if (context.readOnly) return startReadOnly(context, point, modifiers)
     const { board, selection } = context
 
     const selected = selectedShapes(context)

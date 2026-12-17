@@ -13,6 +13,17 @@ export interface RegistryEntry {
   readonly secret: string
   readonly boardId?: string
   readonly ownerSecret?: string
+  /** The Edit and View link secrets, when this browser created the Board (or has learned them). */
+  readonly editSecret?: string
+  readonly viewSecret?: string
+  /** The role the server last reported for this link. Lets a Viewer stay read-only while offline. */
+  readonly role?: 'editor' | 'viewer'
+}
+
+/** The link secrets this browser knows for a Board, from any of its links. */
+export interface KnownLinks {
+  readonly editSecret?: string
+  readonly viewSecret?: string
 }
 
 /** An open local copy: its persistence is attached to the Y.Doc it was opened with. */
@@ -73,6 +84,37 @@ export async function recordOwnerSecret(secret: string, ownerSecret: string): Pr
 /** Remember the boardId once the server has confirmed the session. */
 export async function setBoardId(secret: string, boardId: string): Promise<void> {
   await updateEntry(secret, { boardId })
+}
+
+/** Remember the role the server reported for this link. */
+export async function setRole(secret: string, role: 'editor' | 'viewer'): Promise<void> {
+  await updateEntry(secret, { role })
+}
+
+/** The role last reported for this link from this browser, if any. */
+export async function getRole(secret: string): Promise<'editor' | 'viewer' | undefined> {
+  return readRegistry()[await hashSecret(secret)]?.role
+}
+
+/**
+ * Remember the Edit and View secrets (and the Owner secret) of a Board this browser created, under
+ * each of its three secrets, so the link buttons still work after a reload.
+ */
+export async function recordLinkSecrets(links: {
+  readonly editSecret: string
+  readonly viewSecret: string
+  readonly ownerSecret: string
+}): Promise<void> {
+  const known = { editSecret: links.editSecret, viewSecret: links.viewSecret }
+  for (const secret of [links.editSecret, links.viewSecret, links.ownerSecret]) {
+    await updateEntry(secret, { ...known, ownerSecret: links.ownerSecret })
+  }
+}
+
+/** The Edit and View secrets this browser knows for the Board behind `secret`. */
+export async function getKnownLinks(secret: string): Promise<KnownLinks> {
+  const entry = readRegistry()[await hashSecret(secret)]
+  return { editSecret: entry?.editSecret, viewSecret: entry?.viewSecret }
 }
 
 /**

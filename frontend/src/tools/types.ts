@@ -6,6 +6,11 @@ import type { Selection } from './selection'
 export interface ToolContext {
   readonly board: BoardModel
   readonly selection: Selection
+  /**
+   * Board units per CSS pixel at the current zoom. Tools multiply screen-sized tolerances
+   * (handle reach, hit tolerance) by it, so they stay the same size on screen.
+   */
+  readonly unitsPerPixel: number
 }
 
 export interface Modifiers {

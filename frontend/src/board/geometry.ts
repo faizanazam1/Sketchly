@@ -15,6 +15,11 @@ export function boxesOverlap(a: Box, b: Box): boolean {
   return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y
 }
 
+/** The box grown by `pad` on every side. */
+export function inflate(box: Box, pad: number): Box {
+  return { x: box.x - pad, y: box.y - pad, width: box.width + pad * 2, height: box.height + pad * 2 }
+}
+
 /** The smallest box containing every box given. The list must not be empty. */
 export function unionBoxes(boxes: readonly Box[]): Box {
   let minX = Infinity

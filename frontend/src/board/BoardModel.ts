@@ -1,7 +1,23 @@
-import { generateKeyBetween } from 'fractional-indexing'
+import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing'
 import * as Y from 'yjs'
-import { boxContainsPoint, boxesOverlap } from './geometry'
-import type { Box, BoxChange, Point, RectangleShape, Shape, ShapeInput, Style } from './types'
+import { boxesOverlap, shapeContainsPoint } from './geometry'
+import {
+  distanceToPolyline,
+  freehandBoardPoints,
+  isFreehandPoint,
+  normalizeFreehand,
+  strokeSize,
+} from './freehand'
+import type {
+  Box,
+  BoxChange,
+  FreehandPoint,
+  FreehandShape,
+  Point,
+  Shape,
+  ShapeInput,
+  Style,
+} from './types'
 
 /** Extra reach, in Board units, around a Shape's box when hit-testing a pointer. */
 const HIT_TOLERANCE = 4
@@ -24,7 +40,7 @@ type TrackedType = Y.AbstractType<Y.YEvent<any>>
 const TOMBSTONES_KEY = 'deletions'
 const TOMBSTONE_SEPARATOR = '|'
 
-const DEFAULT_STYLE: Style = {
+export const DEFAULT_STYLE: Style = {
   strokeColor: '#1e1e1e',
   fillColor: 'transparent',
   strokeWidth: 2,
@@ -69,35 +85,41 @@ export class BoardModel {
     doc.on('afterTransaction', this.enforceDeletes)
   }
 
-  /** Create a Shape on top of the stack as one Commit. Returns the new Shape's ID. */
+  /**
+   * Create a Shape on top of the stack as one Commit. Returns the new Shape's ID.
+   * A freehand stroke needs at least one finite point; its points are rounded here.
+   */
   createShape(input: ShapeInput): string {
     return this.createShapes([input])[0]
   }
 
   /**
    * Create several Shapes on top of the stack, in the given order, as one Commit. Returns their IDs.
-   * Creating many Shapes this way costs one transaction instead of one per Shape.
+   * Creating many Shapes this way costs one transaction instead of one per Shape. Every input is
+   * checked before anything is written, so an invalid input creates nothing.
    */
   createShapes(inputs: readonly ShapeInput[]): string[] {
     if (inputs.length === 0) return []
+    const layouts = inputs.map((input) => layoutOf(input))
     let order = this.topOrder()
-    const entries = inputs.map((input) => {
+    const entries = inputs.map((input, i) => {
       order = generateKeyBetween(order, null)
-      return { id: crypto.randomUUID(), input, order }
+      return { id: crypto.randomUUID(), input, layout: layouts[i], order }
     })
     this.commit(() => {
-      for (const { id, input, order: shapeOrder } of entries) {
+      for (const { id, input, layout, order: shapeOrder } of entries) {
         const entry = new Y.Map<unknown>()
         this.shapes.set(id, entry)
         entry.set('kind', input.kind)
-        entry.set('x', input.x)
-        entry.set('y', input.y)
-        entry.set('width', input.width)
-        entry.set('height', input.height)
+        entry.set('x', layout.box.x)
+        entry.set('y', layout.box.y)
+        entry.set('width', layout.box.width)
+        entry.set('height', layout.box.height)
         entry.set('strokeColor', input.strokeColor ?? DEFAULT_STYLE.strokeColor)
         entry.set('fillColor', input.fillColor ?? DEFAULT_STYLE.fillColor)
         entry.set('strokeWidth', input.strokeWidth ?? DEFAULT_STYLE.strokeWidth)
         entry.set('order', shapeOrder)
+        if (layout.points) entry.set('points', layout.points)
       }
     })
     return entries.map((entry) => entry.id)
@@ -136,6 +158,28 @@ export class BoardModel {
     })
   }
 
+  /**
+   * Move Shapes above every other Shape as one Commit. Their relative order is kept. Keys are
+   * generated above the current maximum; equal keys from concurrent changes are ordered by ID.
+   */
+  bringToFront(ids: readonly string[]): void {
+    const selected = this.liveInStackOrder(ids)
+    if (selected.length === 0) return
+    const keys = generateNKeysBetween(this.topOrder(), null, selected.length)
+    this.setOrders(selected, keys)
+  }
+
+  /**
+   * Move Shapes below every other Shape as one Commit. Their relative order is kept. Keys are
+   * generated below the current minimum; equal keys from concurrent changes are ordered by ID.
+   */
+  sendToBack(ids: readonly string[]): void {
+    const selected = this.liveInStackOrder(ids)
+    if (selected.length === 0) return
+    const keys = generateNKeysBetween(null, this.bottomOrder(), selected.length)
+    this.setOrders(selected, keys)
+  }
+
   /** Delete Shapes as one Commit. IDs that are already gone are ignored. */
   deleteShapes(ids: readonly string[]): void {
     const present = ids.filter((id) => this.shapes.has(id))
@@ -149,12 +193,13 @@ export class BoardModel {
   }
 
   /**
-   * Shapes whose box (plus `tolerance` Board units) contains the point, topmost first.
-   * The tolerance defaults to a few Board units; callers at other zoom levels pass their own.
+   * Shapes under the point, topmost first. Rectangles and ellipses are hit inside their outline
+   * (plus `tolerance` Board units); a freehand stroke is hit near its line. The tolerance defaults
+   * to a few Board units; callers at other zoom levels pass their own.
    */
   shapesAtPoint(point: Point, tolerance = HIT_TOLERANCE): Shape[] {
     return this.getShapes()
-      .filter((shape) => boxContainsPoint(shape, point, tolerance))
+      .filter((shape) => isHit(shape, point, tolerance))
       .reverse()
   }
 
@@ -256,6 +301,26 @@ export class BoardModel {
     return shapes.length > 0 ? shapes[shapes.length - 1].order : null
   }
 
+  private bottomOrder(): string | null {
+    const shapes = this.getShapes()
+    return shapes.length > 0 ? shapes[0].order : null
+  }
+
+  /** The live Shapes among the IDs, in their current stacking order. */
+  private liveInStackOrder(ids: readonly string[]): Shape[] {
+    const wanted = new Set(ids)
+    return this.getShapes().filter((shape) => wanted.has(shape.id))
+  }
+
+  /** Give each Shape the matching key, as one Commit. Shapes that are gone are skipped. */
+  private setOrders(shapes: readonly Shape[], keys: readonly string[]): void {
+    this.commit(() => {
+      shapes.forEach((shape, i) => {
+        this.entryOf(shape.id)?.set('order', keys[i])
+      })
+    })
+  }
+
   private notify(changedIds: Set<string>): void {
     if (changedIds.size === 0) return
     for (const listener of this.listeners) listener(changedIds)
@@ -299,21 +364,61 @@ function compareShapes(a: Shape, b: Shape): number {
   return a.id < b.id ? -1 : 1
 }
 
+/** The stored box and, for freehand, the rounded points. Throws on an input with no usable points. */
+function layoutOf(input: ShapeInput): { box: Box; points?: FreehandPoint[] } {
+  if (input.kind !== 'freehand') {
+    return { box: { x: input.x, y: input.y, width: input.width, height: input.height } }
+  }
+  const normalized = normalizeFreehand(input.points)
+  if (!normalized) throw new Error('A freehand stroke needs at least one finite point')
+  return normalized
+}
+
+function isHit(shape: Shape, point: Point, tolerance: number): boolean {
+  if (shape.kind === 'freehand') {
+    return distanceToPolyline(point, freehandBoardPoints(shape)) <= strokeSize(shape.strokeWidth) / 2 + tolerance
+  }
+  return shapeContainsPoint(shape, point, tolerance)
+}
+
 function readShape(id: string, entry: Y.Map<unknown>): Shape | undefined {
   switch (entry.get('kind')) {
     case 'rectangle':
-      return readRectangle(id, entry)
+      return readBoxShape(id, entry, 'rectangle')
+    case 'ellipse':
+      return readBoxShape(id, entry, 'ellipse')
+    case 'freehand':
+      return readFreehand(id, entry)
     default:
       return undefined
   }
 }
 
-function readRectangle(id: string, entry: Y.Map<unknown>): RectangleShape | undefined {
+function readFreehand(id: string, entry: Y.Map<unknown>): FreehandShape | undefined {
+  const box = readBox(entry)
+  const style = readStyle(entry)
+  const order = entry.get('order')
+  const points = readPoints(entry.get('points'))
+  if (!box || !style || typeof order !== 'string' || !points) return undefined
+  return { id, kind: 'freehand', order, ...box, ...style, points }
+}
+
+/** The valid points of a stored freehand value. Malformed points are skipped; none left means malformed. */
+function readPoints(value: unknown): FreehandPoint[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const points = value
+    .filter(isFreehandPoint)
+    .map((point): FreehandPoint => [point[0], point[1], point[2]])
+  return points.length > 0 ? points : undefined
+}
+
+/** A Shape whose geometry is just its box (rectangle, ellipse). */
+function readBoxShape(id: string, entry: Y.Map<unknown>, kind: 'rectangle' | 'ellipse'): Shape | undefined {
   const box = readBox(entry)
   const style = readStyle(entry)
   const order = entry.get('order')
   if (!box || !style || typeof order !== 'string') return undefined
-  return { id, kind: 'rectangle', order, ...box, ...style }
+  return { id, kind, order, ...box, ...style }
 }
 
 function readBox(entry: Y.Map<unknown>): Box | undefined {

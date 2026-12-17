@@ -21,8 +21,9 @@ Implementation note (build/t08):
 - Repaints are incremental: changed IDs, the gesture's IDs and the previous gesture's IDs are the only ones re-examined. Each repaint covers the union of old and new bounds, clipped to device pixels. Camera changes and resizes repaint everything.
 - `BoardModel.getShapes()` is now cached (rebuilt after any change). `createShapes` makes bulk creation a single Commit. The public interface is otherwise unchanged.
 - Manual check, measured with `frontend/e2e/perf.spec.ts` (Chromium, headless, 10,000 rectangles, one Shape dragged 200 px in 60 steps):
-  - Drag repaint: average 0.70 to 1.16 ms over four runs (max 4.9 to 15.7 ms). No full repaints. 10 to 13 Shapes drawn per repaint.
-  - Full repaint (middle-drag pan): average 0.72 to 1.07 ms.
+  - Drag repaint: average 0.97 to 1.56 ms over six runs after merging tickets 05 and 06 (max 6.3 to 10.2 ms). Before the merge, 0.70 to 1.16 ms. No full repaints. 13 Shapes drawn per repaint.
+  - Full repaint (middle-drag pan): average 0.86 to 1.35 ms after the merge.
+  - Freehand: `e2e/freehand-repaint.spec.ts` checks that a stroke drawn with the draft overlay and then dragged repaints pixel-identically to a full repaint. Removing the repaint padding and the culling slack makes it fail.
   - The first version of the incremental cache measured 3.67 ms (max 42 ms) on the drag. Its bookkeeping walked every Shape each frame; the cache fixed that.
   - The incrementally repainted canvas is pixel-identical to a full repaint after the drag.
 - Test coverage: `Camera.test.ts` (Vitest, round trips, zoom about a point, clamping), `e2e/camera.spec.ts` (wheel, pan, cross-tab isolation, touch pinch, touch and pen draw and select, cancel on second finger), `e2e/perf.spec.ts`.

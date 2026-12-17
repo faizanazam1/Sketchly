@@ -1,7 +1,10 @@
+import { freehandBoardPoints, strokeSize } from '../board/freehand'
 import { boxesOverlap, inflate } from '../board/geometry'
-import type { Box, Shape } from '../board/types'
+import type { Box, FreehandPoint, FreehandShape, Shape } from '../board/types'
+import type { StrokeDraft } from '../tools/types'
 import { type CameraState, screenBoxToBoard } from './Camera'
 import { HANDLE_SIZE, handlePoints } from './handles'
+import { strokePath } from './strokes'
 
 /** Everything the renderer draws for one frame. The renderer holds no state of its own. */
 export interface Scene {
@@ -11,6 +14,8 @@ export interface Scene {
   readonly selectionBounds: Box | null
   /** A dashed outline: a rectangle Preview or a selection box. */
   readonly outline: Box | null
+  /** A freehand stroke still being drawn. */
+  readonly stroke?: StrokeDraft | null
 }
 
 /** Where the scene is painted: the camera, and the screen rectangle (CSS pixels) to repaint. */
@@ -21,19 +26,22 @@ export interface PaintView {
 }
 
 const SELECTION_COLOR = '#4a7bd0'
+/** Gap between a selected Shape and its outline, in CSS pixels. */
+const SELECTION_PADDING = 3
 /**
  * Extra CSS pixels added when choosing which Shapes to draw, so that anti-aliasing that spills
  * a little past a Shape's painted bounds is still drawn inside a repaint rectangle.
  */
 const CULL_SLACK_PX = 2
-/** Gap between a selected Shape and its outline, in CSS pixels. */
-const SELECTION_PADDING = 3
 
 /**
- * The box a Shape paints into, in Board units, including its stroke. Used for culling and for
- * change detection. A kind whose drawing reaches beyond its box extends this function.
+ * The box a Shape paints into, in Board units. Used for culling and for change detection.
+ * Rectangles and ellipses are stroked on their outline, so they reach half a stroke width past
+ * their box. A freehand stroke's outline reaches up to a full stroke size past its points, so
+ * it is padded by that (its box is the extent of its points).
  */
 export function paintedBounds(shape: Shape): Box {
+  if (shape.kind === 'freehand') return inflate(shape, strokeSize(shape.strokeWidth))
   const half = shape.strokeWidth / 2
   return {
     x: shape.x - half,
@@ -43,13 +51,21 @@ export function paintedBounds(shape: Shape): Box {
   }
 }
 
-/** Round a CSS-pixel rectangle outward to whole device pixels, so its edges are not anti-aliased. */
-export function snapToDevicePixels(box: Box, ratio: number): Box {
-  const left = Math.floor(box.x * ratio) / ratio
-  const top = Math.floor(box.y * ratio) / ratio
-  const right = Math.ceil((box.x + box.width) * ratio) / ratio
-  const bottom = Math.ceil((box.y + box.height) * ratio) / ratio
-  return { x: left, y: top, width: right - left, height: bottom - top }
+/** The painted bounds of a stroke still being drawn, from its points in Board coordinates. */
+export function draftBounds(stroke: StrokeDraft): Box | null {
+  const points = stroke.points
+  if (points.length === 0) return null
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const [x, y] of points) {
+    minX = Math.min(minX, x)
+    minY = Math.min(minY, y)
+    maxX = Math.max(maxX, x)
+    maxY = Math.max(maxY, y)
+  }
+  return inflate({ x: minX, y: minY, width: maxX - minX, height: maxY - minY }, strokeSize(stroke.strokeWidth))
 }
 
 /**
@@ -100,7 +116,13 @@ export class Renderer {
     for (const shape of scene.shapes) {
       if (!boxesOverlap(paintedBounds(shape), region)) continue
       drawn += 1
-      if (shape.kind === 'rectangle') this.drawRectangle(shape)
+      this.drawShape(shape)
+    }
+    if (scene.stroke) {
+      const bounds = draftBounds(scene.stroke)
+      if (bounds && boxesOverlap(bounds, region)) {
+        this.fillStroke(scene.stroke.points, scene.stroke.strokeColor, scene.stroke.strokeWidth, false)
+      }
     }
     for (const shape of scene.shapes) {
       if (scene.selectedIds.has(shape.id) && boxesOverlap(paintedBounds(shape), region)) {
@@ -115,6 +137,34 @@ export class Renderer {
     return drawn
   }
 
+  /** One Shape in its kind's drawing. Add a kind by adding a case here and a draw method. */
+  private drawShape(shape: Shape): void {
+    switch (shape.kind) {
+      case 'rectangle':
+        this.drawRectangle(shape)
+        break
+      case 'ellipse':
+        this.drawEllipse(shape)
+        break
+      case 'freehand':
+        this.drawFreehand(shape)
+        break
+    }
+  }
+
+  /** A stroke is filled with its stroke colour; it has no fill of its own. */
+  private drawFreehand(shape: FreehandShape): void {
+    this.fillStroke(freehandBoardPoints(shape), shape.strokeColor, shape.strokeWidth, true)
+  }
+
+  private fillStroke(points: readonly FreehandPoint[], color: string, strokeWidth: number, complete: boolean): void {
+    const ctx = this.context
+    ctx.save()
+    ctx.fillStyle = color
+    ctx.fill(strokePath(points, strokeWidth, complete))
+    ctx.restore()
+  }
+
   private drawRectangle(shape: Shape): void {
     const ctx = this.context
     if (shape.fillColor !== 'transparent') {
@@ -124,6 +174,27 @@ export class Renderer {
     ctx.strokeStyle = shape.strokeColor
     ctx.lineWidth = shape.strokeWidth
     ctx.strokeRect(shape.x, shape.y, shape.width, shape.height)
+  }
+
+  private drawEllipse(shape: Shape): void {
+    const ctx = this.context
+    ctx.beginPath()
+    ctx.ellipse(
+      shape.x + shape.width / 2,
+      shape.y + shape.height / 2,
+      shape.width / 2,
+      shape.height / 2,
+      0,
+      0,
+      Math.PI * 2,
+    )
+    if (shape.fillColor !== 'transparent') {
+      ctx.fillStyle = shape.fillColor
+      ctx.fill()
+    }
+    ctx.strokeStyle = shape.strokeColor
+    ctx.lineWidth = shape.strokeWidth
+    ctx.stroke()
   }
 
   private drawSelectedOutline(shape: Shape, unit: number): void {
@@ -161,4 +232,13 @@ export class Renderer {
     ctx.strokeRect(box.x, box.y, box.width, box.height)
     ctx.restore()
   }
+}
+
+/** Round a CSS-pixel rectangle outward to whole device pixels, so its edges are not anti-aliased. */
+export function snapToDevicePixels(box: Box, ratio: number): Box {
+  const left = Math.floor(box.x * ratio) / ratio
+  const top = Math.floor(box.y * ratio) / ratio
+  const right = Math.ceil((box.x + box.width) * ratio) / ratio
+  const bottom = Math.ceil((box.y + box.height) * ratio) / ratio
+  return { x: left, y: top, width: right - left, height: bottom - top }
 }

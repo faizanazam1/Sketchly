@@ -115,7 +115,7 @@ What exists after ticket 02, and where it departs from the text above:
 
 - Board model adds `transformShapes`, `updateShapes`, `deleteShapes`, `shapesAtPoint` and `shapesInRect`.
   Deleting also writes a tombstone key `<shape id>|<random>` to the `deletions` map. Undo tracks that map with the Shapes, so undoing a delete removes its own tombstone. A Shape with any remaining tombstone is removed again after each change (untracked), which keeps it deleted on every copy.
-- `fingerprint()` is over encoded bytes. Copies with identical Shapes can encode differently, so compare decoded state where exact equality matters.
+- `fingerprint()` hashes a Yjs snapshot (state vector plus sorted delete set), so copies that have seen the same Commits have equal fingerprints however they received them.
 - Tools live in `frontend/src/tools/`. `registry.ts` lists them, and each one is a `ToolDefinition` with `start(context, point, modifiers)` returning a gesture. Gestures commit once on release. `selectTool.ts` handles move, resize, marquee and shift-click. Selection is local (`tools/selection.ts`).
 - `frontend/src/canvas/BoardView.ts` routes pointer events and holds the selection. `frontend/src/ui/Toolbar.tsx` holds the toolbar and its keyboard shortcuts. The test hook exposes `window.__sketchly.selectedIds()`.
 
@@ -143,7 +143,25 @@ What exists after ticket 02, and where it departs from the text above:
   - `e2e/camera.spec.ts`: Ctrl+wheel zoom and drawing after zoom at the right Board coordinates; plain wheel, Space+drag and middle-drag pan; one tab's camera is unaffected by another's; two-finger pinch and pan (CDP touch); a second finger cancels a drawing; touch draws and selects; pen draws.
   - `e2e/perf.spec.ts`: 10,000 rectangles. It checks that a drag causes no full repaints and draws only a few Shapes, and that the incrementally repainted canvas is pixel-identical to a full repaint.
 - Measured (Chromium, headless, Playwright, `e2e/perf.spec.ts`), 10,000 rectangles, one Shape dragged 200 px in 60 steps:
-  - Drag repaint: average 0.70 to 1.16 ms over four runs (max 4.9 to 15.7 ms). No full repaints. Shapes drawn per paint: 10 to 13.
-  - Full repaint (middle-drag pan): average 0.72 to 1.07 ms.
+  - Drag repaint, after merging tickets 05 and 06: average 0.97 to 1.56 ms over six runs (max 6.3 to 10.2 ms). No full repaints. Shapes drawn per paint: 13. Before that merge (four runs): 0.70 to 1.16 ms.
+  - Full repaint (middle-drag pan), after the merge: average 0.86 to 1.35 ms.
   - An earlier version rebuilt every Shape's painted bounds each frame. Its drag average was 3.67 ms (max 42 ms). The incremental bookkeeping brought that down to the figures above.
+- With ticket 05 and 06 merged: `paintedBounds()` (`canvas/Renderer.ts`) pads a freehand stroke by its full `strokeSize` (perfect-freehand's outline reaches up to half of that past the points), and rectangles and ellipses by half their stroke width. The freehand draft stroke has its own bounds (`draftBounds`) and dirties its old and new region. Selection hit tolerance for every kind is scaled by `unitsPerPixel`.
 - Known limit: each paint still walks all Shapes to cull them. That is cheap at 10,000 Shapes, but a spatial index would be the next step for much larger Boards.
+
+## Implementation status (ticket 20)
+
+- Route `/lab` (`frontend/src/pages/LabPage.tsx`), linked from the home page. It never contacts the server.
+- `frontend/src/lab/LabController.ts`: pure lab logic over BoardModel and SimulatedNetwork. Tests: `frontend/src/lab/LabController.test.ts`.
+- `frontend/src/lab/randomEdit.ts`: random Commits through BoardModel's public commands.
+- `frontend/src/lab/ParticipantPanel.tsx`: one BoardView and one Toolbar per Participant. `Toolbar` takes an optional `keyboard` flag, so only the focused panel answers shortcuts.
+- Simulated time is driven from requestAnimationFrame (`tick` with the elapsed ms, clamped to 250 ms). The lab's seed fixes the network and edit randomness; Shape IDs still come from `crypto.randomUUID`.
+- e2e: `frontend/e2e/lab.spec.ts`.
+
+## Implementation status (ticket 05)
+
+- Board model adds `bringToFront` and `sendToBack`. Keys come from `generateNKeysBetween` (above the maximum or below the minimum), so the selection keeps its relative order. Ties from concurrent reorders are broken by Shape ID.
+- Ellipse is a Shape kind (`kind: 'ellipse'`). Clicks hit its outline and interior (`shapeContainsPoint` in `board/geometry.ts`). Box selection uses the box.
+- `tools/boxDrawingTool.ts` builds the Rectangle and Ellipse tools. `ToolContext.newShapeStyle` carries the style last chosen in the Style panel into new Shapes.
+- `ui/StylePanel.tsx` is shown while Shapes are selected. Its height is always reserved so that the canvas does not move during a gesture.
+- Stacking shortcuts (Toolbar): Ctrl/Cmd+Shift+] brings to front and Ctrl/Cmd+Shift+[ sends to back. Plain ] and [ do the same.

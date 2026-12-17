@@ -1,17 +1,8 @@
 import { expect, test } from '@playwright/test'
-import { canvasBox, createBoard, shapeCount } from './support'
+import { canvasBox, canvasPixels, createBoard, shapeCount } from './support'
 
 const SHAPES = 10_000
 const STEPS = 60
-
-/** A hash of the canvas pixels, to compare two paints of the same state. */
-async function canvasPixels(page: import('@playwright/test').Page): Promise<string> {
-  return page.evaluate(async () => {
-    const canvas = document.querySelector('canvas[data-testid="board-canvas"]') as HTMLCanvasElement
-    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
-    return canvas.toDataURL()
-  })
-}
 
 /** Average repaint time, from the development hook, for the paints recorded since the last reset. */
 async function measure(page: import('@playwright/test').Page) {

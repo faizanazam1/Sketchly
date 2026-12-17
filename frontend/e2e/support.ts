@@ -50,3 +50,18 @@ export async function cameraOf(page: Page) {
 export async function allShapes(page: Page) {
   return page.evaluate(() => window.__sketchly?.board.getShapes().map((shape) => ({ ...shape })))
 }
+
+/** The canvas as a PNG data URL, after one more frame, to compare two paints of the same state. */
+export async function canvasPixels(page: Page): Promise<string> {
+  return page.evaluate(async () => {
+    const canvas = document.querySelector('canvas[data-testid="board-canvas"]') as HTMLCanvasElement
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
+    return canvas.toDataURL()
+  })
+}
+
+/** Paint everything on the next frame, as a reference for incremental paints. */
+export async function repaintAllAndWait(page: Page): Promise<void> {
+  await page.evaluate(() => window.__sketchly?.repaintAll())
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+}

@@ -4,6 +4,7 @@ import { BoardView, type RedrawStats } from '../canvas/BoardView'
 import type { CameraState } from '../canvas/Camera'
 import type { BoardModel } from '../board/BoardModel'
 import { stressRectangles } from '../dev/stress'
+import { StylePanel } from '../ui/StylePanel'
 import { Toolbar } from '../ui/Toolbar'
 import ConnectionBanner from '../sync/ConnectionBanner'
 import { useBoardConnection } from '../sync/useBoardConnection'
@@ -98,6 +99,7 @@ function BoardCanvas({ board }: { board: BoardModel }) {
   return (
     <>
       {view && <Toolbar view={view} />}
+      {view && <StylePanel view={view} />}
       <canvas
         ref={canvasRef}
         data-testid="board-canvas"

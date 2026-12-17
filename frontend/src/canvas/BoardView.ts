@@ -1,12 +1,13 @@
 import type { BoardModel } from '../board/BoardModel'
 import { inflate, unionBoxes } from '../board/geometry'
-import type { Box, Point, Shape } from '../board/types'
+import type { Box, Point, Shape, Style } from '../board/types'
 import { DEFAULT_TOOL, findTool, type ToolId } from '../tools/registry'
 import { Selection } from '../tools/selection'
 import {
   EMPTY_OVERLAY,
   type Gesture,
   type Modifiers,
+  type PointerSample,
   type ToolContext,
   type ToolDefinition,
 } from '../tools/types'
@@ -18,7 +19,7 @@ import {
   sameCamera,
   screenToBoard,
 } from './Camera'
-import { Renderer, type Scene, paintedBounds } from './Renderer'
+import { Renderer, type Scene, draftBounds, paintedBounds } from './Renderer'
 
 /** What the toolbar shows. Replaced (not mutated) on every change. */
 export interface ViewState {
@@ -26,6 +27,8 @@ export interface ViewState {
   readonly canUndo: boolean
   readonly canRedo: boolean
   readonly selectedCount: number
+  /** Style of the first selected Shape, or null when nothing is selected. */
+  readonly selectedStyle: Style | null
 }
 
 /** Timings and counts of repaints since the last reset. Read by the development test hook. */
@@ -50,6 +53,8 @@ const FULL_REPAINT_SHARE = 0.5
 const WHEEL_ZOOM_RATE = 0.002
 /** Multiplier to turn wheel line and page deltas into pixels. */
 const WHEEL_LINE_PX = 16
+/** Pressure reported for mouse and touch, which have none. */
+const MOUSE_PRESSURE = 0.5
 
 type Paint = { readonly kind: 'skip' } | { readonly kind: 'full' } | { readonly kind: 'region'; readonly clip: Box }
 const SKIP: Paint = { kind: 'skip' }
@@ -91,6 +96,8 @@ export class BoardView {
   private toolId: ToolId = DEFAULT_TOOL
   private gesture: Gesture | null = null
   private state: ViewState
+  /** The last style chosen in the Style panel; applied to new Shapes. Empty means Board defaults. */
+  private newShapeStyle: Partial<Style> = {}
 
   /**
    * Repaint bookkeeping. `paintedBounds` holds each Shape's painted box in Board units, as last
@@ -172,6 +179,20 @@ export class BoardView {
     this.scheduleDraw()
   }
 
+  /** Set style properties on the selection as one Commit, and make them the style of new Shapes. */
+  applyStyle(props: Partial<Style>): void {
+    this.newShapeStyle = { ...this.newShapeStyle, ...props }
+    this.board.updateShapes(this.selection.list(), props)
+  }
+
+  bringToFront(): void {
+    this.board.bringToFront(this.selection.list())
+  }
+
+  sendToBack(): void {
+    this.board.sendToBack(this.selection.list())
+  }
+
   chooseTool(id: ToolId): void {
     if (id === this.toolId) return
     this.gesture?.cancel()
@@ -215,11 +236,14 @@ export class BoardView {
   }
 
   private snapshot(): ViewState {
+    const first = this.selection.list()[0]
+    const shape = first === undefined ? undefined : this.board.getShape(first)
     return {
       toolId: this.toolId,
       canUndo: this.board.canUndo(),
       canRedo: this.board.canRedo(),
       selectedCount: this.selection.size,
+      selectedStyle: shape ? styleOf(shape) : null,
     }
   }
 
@@ -252,7 +276,7 @@ export class BoardView {
       if (shape) selected.push(applyGeometry(shape, overlay.geometry.get(id)))
     }
     const selectionBounds = selected.length > 0 ? unionBoxes(selected) : null
-    const scene: Scene = { shapes, selectedIds, selectionBounds, outline: overlay.outline }
+    const scene: Scene = { shapes, selectedIds, selectionBounds, outline: overlay.outline, stroke: overlay.stroke ?? null }
     const overlayBox = overlayRegion(scene, selected)
     if (!sameOptionalBox(overlayBox, this.paintedOverlay)) {
       if (this.paintedOverlay) dirty.push(this.paintedOverlay)
@@ -340,8 +364,23 @@ export class BoardView {
     return { x: event.clientX - rect.left, y: event.clientY - rect.top }
   }
 
+  /**
+   * A pointer sample for tools: the position in Board coordinates, with pen pressure. Only a pen
+   * reports real pressure; mouse and touch use a constant, and the stroke code simulates it.
+   */
+  private sampleOf(event: PointerEvent): PointerSample {
+    const board = screenToBoard(this.camera.state, this.pointAt(event))
+    const pressure = event.pointerType === 'pen' ? event.pressure : MOUSE_PRESSURE
+    return { x: board.x, y: board.y, pressure }
+  }
+
   private context(): ToolContext {
-    return { board: this.board, selection: this.selection, unitsPerPixel: this.camera.unitsPerPixel }
+    return {
+      board: this.board,
+      selection: this.selection,
+      newShapeStyle: this.newShapeStyle,
+      unitsPerPixel: this.camera.unitsPerPixel,
+    }
   }
 
   private readonly onPointerDown = (event: PointerEvent): void => {
@@ -363,7 +402,7 @@ export class BoardView {
     }
     const modifiers: Modifiers = { shift: event.shiftKey }
     this.mode = { kind: 'tool', pointerId: event.pointerId }
-    this.gesture = this.activeTool.start(this.context(), screenToBoard(this.camera.state, point), modifiers)
+    this.gesture = this.activeTool.start(this.context(), this.sampleOf(event), modifiers)
     this.scheduleDraw()
   }
 
@@ -381,7 +420,12 @@ export class BoardView {
       this.scheduleDraw()
     } else if (mode.kind === 'tool') {
       if (mode.pointerId !== event.pointerId) return
-      this.gesture?.move(screenToBoard(this.camera.state, point))
+      // Coalesced events are the intermediate samples the browser merged into this move.
+      const samples = event.getCoalescedEvents?.() ?? []
+      if (this.gesture) {
+        if (samples.length > 0) for (const sample of samples) this.gesture.move(this.sampleOf(sample))
+        else this.gesture.move(this.sampleOf(event))
+      }
       this.scheduleDraw()
     }
   }
@@ -396,7 +440,6 @@ export class BoardView {
 
   private endPointer(event: PointerEvent, cancelled: boolean): void {
     if (!this.pointers.has(event.pointerId)) return
-    const point = this.pointAt(event)
     this.pointers.delete(event.pointerId)
     if (this.canvas.hasPointerCapture(event.pointerId)) this.canvas.releasePointerCapture(event.pointerId)
 
@@ -406,7 +449,7 @@ export class BoardView {
       this.gesture = null
       this.mode = { kind: 'idle' }
       if (cancelled) gesture?.cancel()
-      else gesture?.release(screenToBoard(this.camera.state, point))
+      else gesture?.release(this.sampleOf(event))
       this.scheduleDraw()
       this.publish()
     } else if (mode.kind === 'pan' && mode.pointerId === event.pointerId) {
@@ -489,6 +532,10 @@ export class BoardView {
   }
 }
 
+function styleOf(shape: Shape): Style {
+  return { strokeColor: shape.strokeColor, fillColor: shape.fillColor, strokeWidth: shape.strokeWidth }
+}
+
 function applyGeometry(shape: Shape, box: Box | undefined): Shape {
   return box ? { ...shape, ...box } : shape
 }
@@ -499,6 +546,10 @@ function overlayRegion(scene: Scene, selected: readonly Shape[]): Box | null {
   if (scene.selectionBounds) parts.push(scene.selectionBounds)
   if (scene.outline) parts.push(scene.outline)
   for (const shape of selected) parts.push(paintedBounds(shape))
+  if (scene.stroke) {
+    const bounds = draftBounds(scene.stroke)
+    if (bounds) parts.push(bounds)
+  }
   return parts.length > 0 ? unionBoxes(parts) : null
 }
 

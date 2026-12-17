@@ -27,6 +27,7 @@ import { seededRandom, uuidFromRandom } from '../testing/random'
 import { SimulatedNetwork, type LinkSettingsPatch } from '../sync/SimulatedNetwork'
 import { BoardModel } from './BoardModel'
 import type { Style } from './types'
+import type { StoredArrowEnd } from './arrows'
 
 const MAX_PEERS = 5
 
@@ -73,11 +74,25 @@ export type BoardOp =
   | { readonly kind: 'redo' }
   // --- Ticket 06: freehand ---
   | { readonly kind: 'createFreehand'; readonly points: readonly (readonly [number, number, number])[] }
+  // --- Ticket 12: arrows. Bound ends pick their target like other operations do.
+  | { readonly kind: 'createArrow'; readonly start: EndSpec; readonly end: EndSpec }
+  | { readonly kind: 'setArrowEnd'; readonly arrowPick: number; readonly which: 'start' | 'end'; readonly end: EndSpec }
+
   // --- Ticket 07: text and sticky notes. `index` and `length` are clamped to the text on each copy. ---
   | { readonly kind: 'createText'; readonly x: number; readonly y: number; readonly width: number; readonly height: number }
   | { readonly kind: 'createSticky'; readonly x: number; readonly y: number; readonly width: number; readonly height: number }
   | { readonly kind: 'insertText'; readonly target: Target; readonly index: number; readonly text: string }
   | { readonly kind: 'deleteText'; readonly target: Target; readonly index: number; readonly length: number }
+
+/** One arrow end to write: free at (x, y), or bound to a target at the attach point (ax, ay) with (x, y) as fallback. */
+export interface EndSpec {
+  readonly bound: boolean
+  readonly target: Target
+  readonly ax: number
+  readonly ay: number
+  readonly x: number
+  readonly y: number
+}
 
 /** The IDs of the Shapes at the picked stacking positions, on this copy. Empty if there are none. */
 function pickIds(model: BoardModel, picks: readonly number[]): string[] {
@@ -92,6 +107,12 @@ function resolveTarget(model: BoardModel, target: Target, ctx: OpContext): strin
   const pool = target.source === 'visible' ? model.getShapes().map((shape) => shape.id) : ctx.createdIds
   if (pool.length === 0) return [...new Set(ghosts())]
   return [...new Set(target.picks.map((pick) => pool[pick % pool.length]))]
+}
+
+function endOf(model: BoardModel, spec: EndSpec, ctx: OpContext): StoredArrowEnd {
+  if (!spec.bound) return { type: 'free', x: spec.x, y: spec.y }
+  const [shapeId] = resolveTarget(model, spec.target, ctx)
+  return { type: 'bound', shapeId, ax: spec.ax, ay: spec.ay, x: spec.x, y: spec.y }
 }
 
 /**
@@ -148,6 +169,16 @@ export function applyBoardOp(model: BoardModel, op: BoardOp, ctx: OpContext): re
     case 'createFreehand':
       ctx.createdIds.push(model.createShape({ kind: 'freehand', points: op.points }))
       return []
+    // --- Ticket 12: arrows ---
+    case 'createArrow':
+      ctx.createdIds.push(model.createArrow({ start: endOf(model, op.start, ctx), end: endOf(model, op.end, ctx) }))
+      return []
+    case 'setArrowEnd': {
+      const arrows = model.getShapes().filter((shape) => shape.kind === 'arrow')
+      if (arrows.length === 0) return []
+      model.setArrowEnd(arrows[op.arrowPick % arrows.length].id, op.which, endOf(model, op.end, ctx))
+      return []
+    }
     // --- Ticket 07: text and sticky notes ---
     case 'createText':
       ctx.createdIds.push(model.createShape({ kind: 'text', x: op.x, y: op.y, width: op.width, height: op.height }))
@@ -162,6 +193,21 @@ export function applyBoardOp(model: BoardModel, op: BoardOp, ctx: OpContext): re
       for (const id of resolveTarget(model, op.target, ctx)) model.deleteText(id, op.index, op.length)
       return []
   }
+}
+
+const VISIBLE_HISTORY_GHOST = fc.constantFrom<TargetSource>('visible', 'visible', 'history', 'ghost')
+
+/** An arrow end: free, or bound to a target chosen from `sources` (possibly deleted or never created). */
+function endSpecArbitrary(sources: fc.Arbitrary<TargetSource>): fc.Arbitrary<EndSpec> {
+  const unit = fc.integer({ min: 0, max: 100 }).map((n) => n / 100)
+  return fc.record({
+    bound: fc.boolean(),
+    target: targetArbitrary(sources),
+    ax: unit,
+    ay: unit,
+    x: fc.integer({ min: 0, max: 1000 }),
+    y: fc.integer({ min: 0, max: 1000 }),
+  })
 }
 
 const COLOURS = ['#e03131', '#2f9e44', '#1971c2', '#1e1e1e', 'transparent'] as const
@@ -244,6 +290,18 @@ const BOARD_OP_ARBITRARIES: (readonly [number, fc.Arbitrary<BoardOp>])[] = [
       ),
       { minLength: 1, maxLength: 8 },
     ),
+  })],
+  // --- Ticket 12: arrows ---
+  [2, fc.record({
+    kind: fc.constant('createArrow' as const),
+    start: endSpecArbitrary(VISIBLE_HISTORY_GHOST),
+    end: endSpecArbitrary(VISIBLE_HISTORY_GHOST),
+  })],
+  [2, fc.record({
+    kind: fc.constant('setArrowEnd' as const),
+    arrowPick: fc.nat({ max: 20 }),
+    which: fc.constantFrom('start' as const, 'end' as const),
+    end: endSpecArbitrary(VISIBLE_HISTORY_GHOST),
   })],
   // --- Ticket 07: text and sticky notes ---
   [1, fc.record({
@@ -413,11 +471,31 @@ function stateVectorEntries(network: SimulatedNetwork, name: string): [number, n
   return [...Y.decodeStateVector(network.stateVector(name))].sort((x, y) => x[0] - y[0])
 }
 
+/**
+ * Ticket 12: every arrow end either points at an existing Shape (attached) or is reported as
+ * unattached with no Shape ID. Attached ends never point at an arrow.
+ */
+function expectArrowEndsResolved(model: BoardModel): void {
+  for (const shape of model.getShapes()) {
+    if (shape.kind !== 'arrow') continue
+    for (const end of [shape.start, shape.end]) {
+      if (end.attached) {
+        const target = end.shapeId === undefined ? undefined : model.getShape(end.shapeId)
+        expect(target, `arrow ${shape.id} is attached to missing Shape ${end.shapeId}`).toBeDefined()
+        expect(target?.kind).not.toBe('arrow')
+      } else {
+        expect(end.shapeId, `unattached end of arrow ${shape.id} names a Shape`).toBeUndefined()
+      }
+    }
+  }
+}
+
 /** Every copy lists the same Shapes and has the same state vector as the first copy. */
 function expectConverged(network: SimulatedNetwork, names: readonly string[], models: readonly BoardModel[]): void {
   const [firstName, ...otherNames] = names
   const [firstModel, ...otherModels] = models
   const firstOrder = firstModel.getShapes().map((shape) => shape.id)
+  for (const model of models) expectArrowEndsResolved(model)
   otherModels.forEach((model, i) => {
     expect(model.getShapes()).toEqual(firstModel.getShapes())
     // Ticket 05: the stacking order itself must be identical on every copy.

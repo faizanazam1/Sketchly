@@ -1,6 +1,9 @@
-import type { Box, Point, Shape } from '../board/types'
+import type { ArrowShape, Box, Point, Shape } from '../board/types'
 import { boxBetween, unionBoxes } from '../board/geometry'
+import { resolveArrowEnds, type StoredArrowEnd } from '../board/arrows'
+import type { ArrowEndName } from '../board/BoardModel'
 import { HANDLE_REACH, handleAt, resizeBox, scaleBox, type HandleId } from '../canvas/handles'
+import { attachTargetAt, endAt, targetLookup } from './arrowEnds'
 import { EMPTY_OVERLAY, type Gesture, type Overlay, type ToolContext, type ToolDefinition } from './types'
 
 /** How far from a Shape's box a press still hits it, in CSS pixels. */
@@ -137,6 +140,65 @@ class MarqueeGesture implements Gesture {
   }
 }
 
+/**
+ * Drag one end of the selected arrow. The end follows the pointer; over a Shape it previews
+ * attaching to it. Releasing writes that end once (attach, detach or move).
+ */
+class ArrowEndGesture implements Gesture {
+  private current: Point
+  private moved = false
+
+  constructor(
+    private readonly context: ToolContext,
+    private readonly arrow: ArrowShape,
+    private readonly which: ArrowEndName,
+    origin: Point,
+  ) {
+    this.current = origin
+  }
+
+  move(point: Point): void {
+    this.current = point
+    this.moved = true
+  }
+
+  release(point: Point): void {
+    this.current = point
+    if (!this.moved) return
+    this.context.board.setArrowEnd(this.arrow.id, this.which, endAt(this.context.board, point, this.context.unitsPerPixel))
+  }
+
+  cancel(): void {
+    this.moved = false
+  }
+
+  get overlay(): Overlay {
+    const { board, unitsPerPixel } = this.context
+    const end = endAt(board, this.current, unitsPerPixel)
+    // The other end is previewed at its drawn position; the committed value uses its attach point.
+    const other = this.which === 'start' ? this.arrow.end : this.arrow.start
+    const free: StoredArrowEnd = { type: 'free', x: other.x, y: other.y }
+    const drawn =
+      this.which === 'start'
+        ? resolveArrowEnds(end, free, targetLookup(board))
+        : resolveArrowEnds(free, end, targetLookup(board))
+    return {
+      geometry: new Map(),
+      outline: null,
+      highlightId: attachTargetAt(board, this.current, unitsPerPixel)?.id,
+      arrowPreview: { id: this.arrow.id, start: drawn.start, end: drawn.end },
+    }
+  }
+}
+
+/** The arrow end whose handle is under the point, if any. `reach` is in Board units. */
+function arrowEndHandleAt(arrow: ArrowShape, point: Point, reach: number): ArrowEndName | null {
+  const toStart = Math.hypot(point.x - arrow.start.x, point.y - arrow.start.y)
+  const toEnd = Math.hypot(point.x - arrow.end.x, point.y - arrow.end.y)
+  if (Math.min(toStart, toEnd) > reach) return null
+  return toStart <= toEnd ? 'start' : 'end'
+}
+
 function moveGesture(context: ToolContext, origin: Point, collapseTo: string | null): Gesture {
   return new MoveGesture(context, origin, snapshot(selectedShapes(context)), collapseTo)
 }
@@ -150,6 +212,10 @@ export const selectTool: ToolDefinition<'select'> = {
     const { board, selection } = context
 
     const selected = selectedShapes(context)
+    if (selected.length === 1 && selected[0].kind === 'arrow' && !modifiers.shift) {
+      const which = arrowEndHandleAt(selected[0], point, HANDLE_REACH * context.unitsPerPixel)
+      if (which) return new ArrowEndGesture(context, selected[0], which, point)
+    }
     if (selected.length > 0 && !modifiers.shift) {
       const bounds = unionBoxes(selected)
       const handle = handleAt(bounds, point, HANDLE_REACH * context.unitsPerPixel)

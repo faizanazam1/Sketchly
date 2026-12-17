@@ -1,6 +1,7 @@
+import { DEFAULT_STYLE } from '../board/BoardModel'
 import { freehandBoardPoints, strokeSize } from '../board/freehand'
 import { boxesOverlap, inflate, unionBoxes } from '../board/geometry'
-import type { Box, FreehandPoint, FreehandShape, Shape, StickyShape, TextShape } from '../board/types'
+import type { ArrowShape, Box, FreehandPoint, FreehandShape, Point, Shape, StickyShape, TextShape } from '../board/types'
 import type { StrokeDraft } from '../tools/types'
 import { type CameraState, boardToScreen, screenBoxToBoard } from './Camera'
 import { HANDLE_SIZE, handlePoints } from './handles'
@@ -78,6 +79,10 @@ export interface Scene {
   readonly stroke?: StrokeDraft | null
   /** Other Participants: their cursors and selections. */
   readonly remotes?: readonly RemoteView[]
+  /** The Shape an arrow end would attach to, drawn with a highlight. */
+  readonly highlightId?: string | null
+  /** An arrow being drawn, not yet a Shape. */
+  readonly arrowDraft?: { readonly start: Point; readonly end: Point } | null
   /** The text or sticky Shape being edited in the HTML text box. Its text is not drawn here. */
   readonly editingId?: string | null
 }
@@ -92,6 +97,8 @@ export interface PaintView {
 const SELECTION_COLOR = '#4a7bd0'
 /** Gap between a selected Shape and its outline, in CSS pixels. */
 const SELECTION_PADDING = 3
+/** Gap between a highlighted attach target and its outline, in CSS pixels. */
+const HIGHLIGHT_PADDING = 6
 /**
  * Extra CSS pixels added when choosing which Shapes to draw, so that anti-aliasing that spills
  * a little past a Shape's painted bounds is still drawn inside a repaint rectangle.
@@ -106,6 +113,7 @@ const CULL_SLACK_PX = 2
  */
 export function paintedBounds(shape: Shape): Box {
   if (shape.kind === 'freehand') return inflate(shape, strokeSize(shape.strokeWidth))
+  if (shape.kind === 'arrow') return inflate(shape, arrowHeadSize(shape.strokeWidth) + shape.strokeWidth / 2)
   if (shape.kind === 'text' || shape.kind === 'sticky') {
     // Text wraps and can run past the box's height, so the bounds take the text's upper bound.
     const height = Math.max(shape.height, textHeightUpperBound(shape.text, shape.width, shape.fontSize))
@@ -118,6 +126,11 @@ export function paintedBounds(shape: Shape): Box {
     width: shape.width + shape.strokeWidth,
     height: shape.height + shape.strokeWidth,
   }
+}
+
+/** Length of an arrowhead along the line, in Board units. The head scales with the arrow's stroke width. */
+export function arrowHeadSize(strokeWidth: number): number {
+  return 8 + strokeWidth * 2
 }
 
 /** The painted bounds of a stroke still being drawn, from its points in Board coordinates. */
@@ -197,9 +210,17 @@ export class Renderer {
       if (scene.selectedIds.has(shape.id) && boxesOverlap(paintedBounds(shape), region)) {
         this.drawSelectedOutline(shape, unit)
       }
+      if (shape.kind === 'arrow' && scene.selectedIds.has(shape.id)) this.drawArrowEndHandles(shape, unit)
     }
     if (scene.selectionBounds && boxesOverlap(scene.selectionBounds, region)) {
       this.drawHandles(scene.selectionBounds, unit)
+    }
+    if (scene.highlightId) {
+      const target = scene.shapes.find((shape) => shape.id === scene.highlightId)
+      if (target) this.drawHighlight(target, unit)
+    }
+    if (scene.arrowDraft) {
+      this.drawArrow(scene.arrowDraft.start, scene.arrowDraft.end, DEFAULT_STYLE.strokeColor, DEFAULT_STYLE.strokeWidth)
     }
     if (scene.outline && boxesOverlap(scene.outline, region)) this.drawDashed(scene.outline, unit)
     // Remote presence last, so it sits above the local overlays. Cursors are drawn in screen space.
@@ -273,6 +294,9 @@ export class Renderer {
       case 'freehand':
         this.drawFreehand(shape)
         break
+      case 'arrow':
+        this.drawArrow(shape.start, shape.end, shape.strokeColor, shape.strokeWidth)
+        break
       case 'text':
         // The HTML text box shows the text while it is edited, so it is not drawn here.
         if (shape.id !== editingId) this.drawWrappedText(shape)
@@ -281,6 +305,56 @@ export class Renderer {
         this.drawSticky(shape, shape.id === editingId)
         break
     }
+  }
+
+  /** A straight line from start to end with an arrowhead at end. Its ends are the drawn points. */
+  private drawArrow(start: Point, end: Point, color: string, strokeWidth: number): void {
+    const ctx = this.context
+    ctx.save()
+    ctx.strokeStyle = color
+    ctx.fillStyle = color
+    ctx.lineWidth = strokeWidth
+    ctx.beginPath()
+    ctx.moveTo(start.x, start.y)
+    ctx.lineTo(end.x, end.y)
+    ctx.stroke()
+    const angle = Math.atan2(end.y - start.y, end.x - start.x)
+    const size = arrowHeadSize(strokeWidth)
+    const spread = Math.PI / 6
+    ctx.beginPath()
+    ctx.moveTo(end.x, end.y)
+    ctx.lineTo(end.x - size * Math.cos(angle - spread), end.y - size * Math.sin(angle - spread))
+    ctx.lineTo(end.x - size * Math.cos(angle + spread), end.y - size * Math.sin(angle + spread))
+    ctx.closePath()
+    ctx.fill()
+    ctx.restore()
+  }
+
+  /** Round handles at both ends of a selected arrow. */
+  private drawArrowEndHandles(shape: ArrowShape, unit: number): void {
+    const ctx = this.context
+    ctx.save()
+    ctx.strokeStyle = SELECTION_COLOR
+    ctx.fillStyle = '#ffffff'
+    ctx.lineWidth = unit
+    for (const end of [shape.start, shape.end]) {
+      ctx.beginPath()
+      ctx.arc(end.x, end.y, (HANDLE_SIZE / 2) * unit, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+
+  /** A highlight around a Shape that an arrow end would attach to. */
+  private drawHighlight(shape: Shape, unit: number): void {
+    const ctx = this.context
+    const pad = HIGHLIGHT_PADDING * unit
+    ctx.save()
+    ctx.strokeStyle = SELECTION_COLOR
+    ctx.lineWidth = 2 * unit
+    ctx.strokeRect(shape.x - pad, shape.y - pad, shape.width + pad * 2, shape.height + pad * 2)
+    ctx.restore()
   }
 
   /** A sticky note is a coloured square with its text on top. */

@@ -172,6 +172,13 @@ What exists after ticket 02, and where it departs from the text above:
 - Server: `backend/src/sketchly/awareness.py` (minimal codec). `live.py` keeps the latest entry per awareness client ID (presence only, never saved), and each connection's announced IDs. `ws.py` relays awareness frames, replays current states to a new connection, and broadcasts removal (null state, clock + 1) for a connection's clients when it closes. Malformed awareness frames are dropped.
 - Frontend: `src/presence/` (`Presence.ts`, `identity.ts`, `PeopleList.tsx`, `NameDialog.tsx`). Presence publishes at most every 33 ms (leading and trailing). `BoardView` reports the cursor in Board coordinates and draws remote cursors and selections through the Renderer's context (the single Board-to-screen transform).
 - Tests: `frontend/src/presence/Presence.test.ts`, `frontend/tests/server/presence.test.ts`, `frontend/e2e/presence.spec.ts`. The e2e fixture `frontend/e2e/fixtures.ts` stores a default identity so the name prompt does not block other specs.
+## Implementation status (ticket 12)
+
+- Arrow kind `arrow`: `start` and `end` are separate keys holding `{type:'free',x,y}` or `{type:'bound',shapeId,ax,ay,x,y}`. Queries return ends `{x,y,attached,shapeId?}` resolved at query time (`board/arrows.ts`).
+- Commands: `createArrow`, `setArrowEnd`. Moving or resizing an arrow detaches its bound ends unless the target moves in the same Commit. A Commit to a target refreshes the stored last position of bindings to it.
+- Arrows cannot be bound targets. Any Commit touching an arrow turns its dangling bindings into free points.
+- `subscribe` reports arrows bound to a changed Shape as changed too.
+- Tool `A` (`tools/arrowTool.ts`). The select tool drags an end of a single selected arrow (`tools/selectTool.ts`).
 
 ## Implementation status (ticket 07)
 

@@ -1,6 +1,17 @@
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing'
 import * as Y from 'yjs'
-import { boxesOverlap, shapeContainsPoint } from './geometry'
+import { boxesOverlap, distanceToSegment, shapeContainsPoint } from './geometry'
+import {
+  attachOf,
+  boxOfPoints,
+  isDangling,
+  mapPoint,
+  resolveArrowEnds,
+  storeArrowEnd,
+  type StoredArrow,
+  type StoredArrowEnd,
+  type TargetOf,
+} from './arrows'
 import {
   distanceToPolyline,
   freehandBoardPoints,
@@ -9,6 +20,7 @@ import {
   strokeSize,
 } from './freehand'
 import type {
+  ArrowShape,
   Box,
   BoxChange,
   FreehandPoint,
@@ -21,6 +33,15 @@ import type {
   StickyShape,
   TextShape,
 } from './types'
+
+/** Input for creating an arrow. Bound ends give the target ID and attach point; see `board/arrows.ts`. */
+export type ArrowInput = {
+  readonly start: StoredArrowEnd
+  readonly end: StoredArrowEnd
+} & Partial<Style>
+
+/** Which end of an arrow a command writes. */
+export type ArrowEndName = 'start' | 'end'
 
 /** Extra reach, in Board units, around a Shape's box when hit-testing a pointer. */
 const HIT_TOLERANCE = 4
@@ -86,7 +107,7 @@ export class BoardModel {
     })
     this.shapes.observeDeep((events) => {
       this.ordered = null
-      this.notify(changedIdsOf(this.shapes, events))
+      this.notify(this.withBoundArrows(changedIdsOf(this.shapes, events)))
     })
     doc.on('afterTransaction', this.enforceDeletes)
   }
@@ -144,13 +165,27 @@ export class BoardModel {
     const live = changes.filter((change) => this.getShape(change.id) !== undefined)
     if (live.length === 0) return
     this.commit(() => {
+      const moving = new Set(live.map((change) => change.id))
+      // Arrows in the batch, as drawn before any write in this Commit.
+      const drawnBefore = new Map<string, ArrowShape>()
+      for (const change of live) {
+        const shape = this.getShape(change.id)
+        if (shape?.kind === 'arrow') drawnBefore.set(change.id, shape)
+      }
       for (const change of live) {
         const entry = this.entryOf(change.id)
-        entry?.set('x', change.x)
-        entry?.set('y', change.y)
-        entry?.set('width', change.width)
-        entry?.set('height', change.height)
+        if (!entry) continue
+        const drawn = drawnBefore.get(change.id)
+        if (drawn) {
+          this.moveArrow(change.id, entry, drawn, change, moving)
+          continue
+        }
+        entry.set('x', change.x)
+        entry.set('y', change.y)
+        entry.set('width', change.width)
+        entry.set('height', change.height)
       }
+      this.refreshBindings(moving)
     })
   }
 
@@ -174,6 +209,7 @@ export class BoardModel {
           if (appliesTo(kind, key)) entry.set(key, value)
         }
       }
+      this.settleDanglingEnds(ids)
     })
   }
 
@@ -291,7 +327,7 @@ export class BoardModel {
     if (this.ordered === null) {
       const result: Shape[] = []
       this.shapes.forEach((value, id) => {
-        const shape = value instanceof Y.Map ? readShape(id, value) : undefined
+        const shape = value instanceof Y.Map ? this.readAny(id, value) : undefined
         if (shape) result.push(shape)
       })
       this.ordered = result.sort(compareShapes)
@@ -301,7 +337,7 @@ export class BoardModel {
 
   getShape(id: string): Shape | undefined {
     const value = this.shapes.get(id)
-    return value instanceof Y.Map ? readShape(id, value) : undefined
+    return value instanceof Y.Map ? this.readAny(id, value) : undefined
   }
 
   /** Register a listener for changes; returns the function that removes it. */
@@ -327,6 +363,56 @@ export class BoardModel {
    */
   fingerprint(): string {
     return fingerprintBytes(Y.encodeSnapshot(Y.snapshot(this.doc)))
+  }
+
+  /**
+   * Create an arrow as one Commit. A bound end whose target is missing (or not a Shape that can be
+   * bound, such as an arrow) is stored as a dangling binding at the position given.
+   */
+  createArrow(input: ArrowInput): string {
+    const id = crypto.randomUUID()
+    const order = generateKeyBetween(this.topOrder(), null)
+    this.commit(() => {
+      const startAttach = attachOf(input.start, this.targetOf)
+      const endAttach = attachOf(input.end, this.targetOf)
+      const start = storeArrowEnd(input.start, endAttach, this.targetOf)
+      const end = storeArrowEnd(input.end, startAttach, this.targetOf)
+      const entry = new Y.Map<unknown>()
+      this.shapes.set(id, entry)
+      entry.set('kind', 'arrow')
+      entry.set('strokeColor', input.strokeColor ?? DEFAULT_STYLE.strokeColor)
+      entry.set('fillColor', input.fillColor ?? DEFAULT_STYLE.fillColor)
+      entry.set('strokeWidth', input.strokeWidth ?? DEFAULT_STYLE.strokeWidth)
+      entry.set('order', order)
+      entry.set('start', start)
+      entry.set('end', end)
+      writeArrowBox(entry, start, end)
+    })
+    return id
+  }
+
+  /**
+   * Attach, detach or move one end of an arrow as one Commit. Attaching to a Shape that is not
+   * there stores a dangling binding at the given position. A dangling other end becomes a free
+   * point at its last position. Does nothing if the ID is not an arrow.
+   */
+  setArrowEnd(id: string, which: ArrowEndName, end: StoredArrowEnd): void {
+    const arrow = this.arrowEntry(id)
+    if (!arrow) return
+    this.commit(() => {
+      const { entry, raw } = arrow
+      const otherName: ArrowEndName = which === 'start' ? 'end' : 'start'
+      const other = which === 'start' ? raw.end : raw.start
+      const stored = storeArrowEnd(end, attachOf(other, this.targetOf), this.targetOf)
+      const settledOther: StoredArrowEnd = isDangling(other, this.targetOf)
+        ? { type: 'free', x: other.x, y: other.y }
+        : other
+      if (settledOther !== other) entry.set(otherName, settledOther)
+      entry.set(which, stored)
+      const start = which === 'start' ? stored : settledOther
+      const finalEnd = which === 'end' ? stored : settledOther
+      writeArrowBox(entry, start, finalEnd)
+    })
   }
 
   private commit(change: () => void): void {
@@ -385,7 +471,104 @@ export class BoardModel {
       shapes.forEach((shape, i) => {
         this.entryOf(shape.id)?.set('order', keys[i])
       })
+      this.settleDanglingEnds(shapes.map((shape) => shape.id))
     })
+  }
+
+  /** Looks up a live Shape that an arrow end may bind to. Arrows are never bound targets. */
+  private readonly targetOf: TargetOf = (id) => {
+    const value = this.shapes.get(id)
+    return value instanceof Y.Map ? readShape(id, value) : undefined
+  }
+
+  /** Any valid Shape from its entry; arrows come back with their ends resolved against current targets. */
+  private readAny(id: string, entry: Y.Map<unknown>): Shape | undefined {
+    if (entry.get('kind') !== 'arrow') return readShape(id, entry)
+    const raw = readStoredArrow(id, entry)
+    return raw ? resolveStored(raw, this.targetOf) : undefined
+  }
+
+  /** The stored arrow entry for an ID, with its stored ends, or undefined if the ID is not a valid arrow. */
+  private arrowEntry(id: string): { entry: Y.Map<unknown>; raw: StoredArrow } | undefined {
+    const entry = this.shapes.get(id)
+    if (!(entry instanceof Y.Map) || entry.get('kind') !== 'arrow') return undefined
+    const raw = readStoredArrow(id, entry)
+    return raw ? { entry, raw } : undefined
+  }
+
+  /**
+   * Arrow ends that bind to a missing target are rewritten as free points at their last position.
+   * Called by every Commit that touches an arrow (style, stacking, transform).
+   */
+  private settleDanglingEnds(ids: readonly string[]): void {
+    for (const id of ids) {
+      const arrow = this.arrowEntry(id)
+      if (!arrow) continue
+      const { entry, raw } = arrow
+      if (isDangling(raw.start, this.targetOf)) entry.set('start', { type: 'free', x: raw.start.x, y: raw.start.y })
+      if (isDangling(raw.end, this.targetOf)) entry.set('end', { type: 'free', x: raw.end.x, y: raw.end.y })
+    }
+  }
+
+  /**
+   * Moving or resizing an arrow detaches its bound ends at their drawn positions, which then move
+   * with it. A bound end whose target is in the same batch stays bound and is refreshed afterwards.
+   */
+  private moveArrow(id: string, entry: Y.Map<unknown>, drawn: ArrowShape, to: Box, moving: ReadonlySet<string>): void {
+    const raw = this.arrowEntry(id)?.raw
+    if (!raw) return
+    const from: Box = drawn
+    const settle = (stored: StoredArrowEnd, drawnEnd: Point): StoredArrowEnd => {
+      if (stored.type === 'bound' && moving.has(stored.shapeId)) return stored
+      const moved = mapPoint(drawnEnd, from, to)
+      return { type: 'free', x: moved.x, y: moved.y }
+    }
+    const start = settle(raw.start, drawn.start)
+    const end = settle(raw.end, drawn.end)
+    entry.set('start', start)
+    entry.set('end', end)
+    writeArrowBox(entry, start, end)
+  }
+
+  /**
+   * Refresh the last position of every bound end whose target just moved, so a later delete of
+   * that target leaves the arrow where it was last seen. Runs inside the same Commit.
+   */
+  private refreshBindings(moving: ReadonlySet<string>): void {
+    this.shapes.forEach((value, id) => {
+      if (!(value instanceof Y.Map) || value.get('kind') !== 'arrow') return
+      const raw = readStoredArrow(id, value)
+      if (!raw) return
+      const touches = [raw.start, raw.end].some((end) => end.type === 'bound' && moving.has(end.shapeId))
+      if (!touches) return
+      const drawn = resolveArrowEnds(raw.start, raw.end, this.targetOf)
+      const refresh = (stored: StoredArrowEnd, at: Point): StoredArrowEnd => {
+        if (stored.type !== 'bound' || !moving.has(stored.shapeId)) return stored
+        return stored.x === at.x && stored.y === at.y ? stored : { ...stored, x: at.x, y: at.y }
+      }
+      const start = refresh(raw.start, drawn.start)
+      const end = refresh(raw.end, drawn.end)
+      if (start !== raw.start) value.set('start', start)
+      if (end !== raw.end) value.set('end', end)
+      writeArrowBox(value, start, end)
+    })
+  }
+
+  /**
+   * An arrow's drawn ends depend on its targets, so an arrow with a bound end on a changed Shape
+   * counts as changed too (its painted region moves with the target).
+   */
+  private withBoundArrows(changedIds: Set<string>): Set<string> {
+    if (changedIds.size === 0) return changedIds
+    this.shapes.forEach((value, id) => {
+      if (!(value instanceof Y.Map) || value.get('kind') !== 'arrow') return
+      const raw = readStoredArrow(id, value)
+      if (!raw) return
+      if ([raw.start, raw.end].some((end) => end.type === 'bound' && changedIds.has(end.shapeId))) {
+        changedIds.add(id)
+      }
+    })
+    return changedIds
   }
 
   private notify(changedIds: Set<string>): void {
@@ -458,10 +641,59 @@ function clampIndex(index: number, length: number): number {
 }
 
 function isHit(shape: Shape, point: Point, tolerance: number): boolean {
+  if (shape.kind === 'arrow') {
+    return distanceToSegment(point, shape.start, shape.end) <= shape.strokeWidth / 2 + tolerance
+  }
   if (shape.kind === 'freehand') {
     return distanceToPolyline(point, freehandBoardPoints(shape)) <= strokeSize(shape.strokeWidth) / 2 + tolerance
   }
   return shapeContainsPoint(shape, point, tolerance)
+}
+
+/** Sets an arrow's stored box to the bounding box of its stored end positions. */
+function writeArrowBox(entry: Y.Map<unknown>, start: StoredArrowEnd, end: StoredArrowEnd): void {
+  const box = boxOfPoints([start, end])
+  entry.set('x', box.x)
+  entry.set('y', box.y)
+  entry.set('width', box.width)
+  entry.set('height', box.height)
+}
+
+/** An arrow as stored, or undefined if any of its properties or ends is malformed. */
+function readStoredArrow(id: string, entry: Y.Map<unknown>): StoredArrow | undefined {
+  const box = readBox(entry)
+  const style = readStyle(entry)
+  const order = entry.get('order')
+  const start = readStoredEnd(entry.get('start'))
+  const end = readStoredEnd(entry.get('end'))
+  if (!box || !style || typeof order !== 'string' || !start || !end) return undefined
+  return { id, kind: 'arrow', order, ...box, ...style, start, end }
+}
+
+function readStoredEnd(value: unknown): StoredArrowEnd | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const end = value as Record<string, unknown>
+  if (end.type === 'free' && isFiniteNumber(end.x) && isFiniteNumber(end.y)) {
+    return { type: 'free', x: end.x, y: end.y }
+  }
+  if (
+    end.type === 'bound' &&
+    typeof end.shapeId === 'string' &&
+    isFiniteNumber(end.ax) &&
+    isFiniteNumber(end.ay) &&
+    isFiniteNumber(end.x) &&
+    isFiniteNumber(end.y)
+  ) {
+    return { type: 'bound', shapeId: end.shapeId, ax: end.ax, ay: end.ay, x: end.x, y: end.y }
+  }
+  return undefined
+}
+
+/** The query form of a stored arrow: its ends resolved against the targets' current geometry. */
+function resolveStored(raw: StoredArrow, targetOf: TargetOf): ArrowShape {
+  const ends = resolveArrowEnds(raw.start, raw.end, targetOf)
+  const box = boxOfPoints([ends.start, ends.end])
+  return { ...raw, ...box, start: ends.start, end: ends.end }
 }
 
 function readShape(id: string, entry: Y.Map<unknown>): Shape | undefined {

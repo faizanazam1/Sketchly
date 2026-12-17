@@ -1,6 +1,7 @@
-import type { BoardModel } from '../board/BoardModel'
+import { DEFAULT_STYLE, type BoardModel } from '../board/BoardModel'
+import { boxOfPoints, mapPoint } from '../board/arrows'
 import { inflate, unionBoxes } from '../board/geometry'
-import type { Box, Point, Shape, ShapeKind, ShapeProps, Style } from '../board/types'
+import type { ArrowShape, Box, Point, Shape, ShapeKind, ShapeProps, Style } from '../board/types'
 import type { Presence } from '../presence/Presence'
 import { DEFAULT_TOOL, findTool, type ToolId } from '../tools/registry'
 import { Selection } from '../tools/selection'
@@ -8,6 +9,7 @@ import {
   EMPTY_OVERLAY,
   type Gesture,
   type Modifiers,
+  type Overlay,
   type PointerSample,
   type ToolContext,
   type ToolDefinition,
@@ -20,7 +22,7 @@ import {
   sameCamera,
   screenToBoard,
 } from './Camera'
-import { Renderer, type Scene, draftBounds, paintedBounds, remoteOverlayBox } from './Renderer'
+import { Renderer, type Scene, arrowHeadSize, draftBounds, paintedBounds, remoteOverlayBox } from './Renderer'
 import { TextEditor } from './TextEditor'
 
 /** What the toolbar shows. Replaced (not mutated) on every change. */
@@ -319,15 +321,14 @@ export class BoardView {
     const camera = this.camera.state
     const overlay = this.gesture?.overlay ?? EMPTY_OVERLAY
     const base = this.board.getShapes()
-    const shapes =
-      overlay.geometry.size === 0 ? base : base.map((shape) => applyGeometry(shape, overlay.geometry.get(shape.id)))
+    const shapes = overlay.geometry.size === 0 && !overlay.arrowPreview ? base : base.map((shape) => applyOverlay(shape, overlay))
 
-    const dirty = this.updatePaintedBounds(base, overlay.geometry)
+    const dirty = this.updatePaintedBounds(base, overlay)
     const selectedIds = new Set(this.activeTool.showsSelection ? this.selection.list() : [])
     const selected: Shape[] = []
     for (const id of selectedIds) {
       const shape = this.board.getShape(id)
-      if (shape) selected.push(applyGeometry(shape, overlay.geometry.get(id)))
+      if (shape) selected.push(applyOverlay(shape, overlay))
     }
     const selectionBounds = selected.length > 0 ? unionBoxes(selected) : null
     const remotes = this.presence?.remotes() ?? []
@@ -338,6 +339,8 @@ export class BoardView {
       outline: overlay.outline,
       stroke: overlay.stroke ?? null,
       remotes,
+      highlightId: overlay.highlightId ?? null,
+      arrowDraft: overlay.arrowPreview?.id === null ? overlay.arrowPreview : null,
       editingId: this.editor?.shapeId ?? null,
     }
     // The text box follows the camera and the Shape's box, so it is placed on every paint.
@@ -357,7 +360,7 @@ export class BoardView {
 
     this.paintedOverlay = overlayBox
     this.paintedCamera = camera
-    this.overlayIds = new Set(overlay.geometry.keys())
+    this.overlayIds = overlayIdsOf(overlay)
     this.changedIds = new Set()
     this.needsFullPaint = false
     if (plan.kind !== 'skip') this.recordPaint(started, plan.kind === 'full', shapesDrawn)
@@ -367,9 +370,9 @@ export class BoardView {
    * Bring the painted bounds up to date for the Shapes that may have changed, and return the
    * old and new boxes of those that did. The first paint looks at every Shape.
    */
-  private updatePaintedBounds(base: readonly Shape[], geometry: ReadonlyMap<string, Box>): Box[] {
+  private updatePaintedBounds(base: readonly Shape[], overlay: Overlay): Box[] {
     const touched = new Set<string>(this.changedIds)
-    for (const id of geometry.keys()) touched.add(id)
+    for (const id of overlayIdsOf(overlay)) touched.add(id)
     for (const id of this.overlayIds) touched.add(id)
     if (!this.primed) {
       for (const shape of base) touched.add(shape.id)
@@ -378,7 +381,7 @@ export class BoardView {
     const dirty: Box[] = []
     for (const id of touched) {
       const shape = this.board.getShape(id)
-      const after = shape ? paintedBounds(applyGeometry(shape, geometry.get(id))) : undefined
+      const after = shape ? paintedBounds(applyOverlay(shape, overlay)) : undefined
       const before = this.paintedBounds.get(id)
       if (before && after && sameBox(before, after) && !this.changedIds.has(id)) continue
       if (before) dirty.push(before)
@@ -617,9 +620,37 @@ function styleOf(shape: Shape): Style {
   return { strokeColor: shape.strokeColor, fillColor: shape.fillColor, strokeWidth: shape.strokeWidth }
 }
 
-function applyGeometry(shape: Shape, box: Box | undefined): Shape {
+/** The Shape as it is drawn during a gesture: its Board geometry, or the gesture's local geometry. */
+function applyOverlay(shape: Shape, overlay: Overlay): Shape {
+  if (shape.kind === 'arrow') {
+    const preview = overlay.arrowPreview
+    if (preview && preview.id === shape.id) return withEnds(shape, preview.start, preview.end)
+    const box = overlay.geometry.get(shape.id)
+    return box ? withEnds(shape, mapPoint(shape.start, shape, box), mapPoint(shape.end, shape, box)) : shape
+  }
+  const box = overlay.geometry.get(shape.id)
   return box ? { ...shape, ...box } : shape
 }
+
+/** An arrow drawn between the given points. Attachment is not previewed. */
+function withEnds(shape: ArrowShape, start: Point, end: Point): ArrowShape {
+  return {
+    ...shape,
+    ...boxOfPoints([start, end]),
+    start: { x: start.x, y: start.y, attached: false },
+    end: { x: end.x, y: end.y, attached: false },
+  }
+}
+
+/** IDs whose painted box a gesture's overlay can change: moved or previewed Shapes. */
+function overlayIdsOf(overlay: Overlay): Set<string> {
+  const ids = new Set(overlay.geometry.keys())
+  if (overlay.arrowPreview?.id) ids.add(overlay.arrowPreview.id)
+  return ids
+}
+
+/** Extra room, in Board units, around an arrow draft so its arrowhead is repainted. */
+const ARROW_DRAFT_SLACK = arrowHeadSize(DEFAULT_STYLE.strokeWidth) + DEFAULT_STYLE.strokeWidth
 
 /** The union of everything the overlay paints: selection outline and handles, gesture outline. */
 function overlayRegion(scene: Scene, selected: readonly Shape[], remote: Box | null): Box | null {
@@ -631,6 +662,13 @@ function overlayRegion(scene: Scene, selected: readonly Shape[], remote: Box | n
   if (scene.stroke) {
     const bounds = draftBounds(scene.stroke)
     if (bounds) parts.push(bounds)
+  }
+  if (scene.highlightId) {
+    const target = scene.shapes.find((shape) => shape.id === scene.highlightId)
+    if (target) parts.push(paintedBounds(target))
+  }
+  if (scene.arrowDraft) {
+    parts.push(inflate(boxOfPoints([scene.arrowDraft.start, scene.arrowDraft.end]), ARROW_DRAFT_SLACK))
   }
   return parts.length > 0 ? unionBoxes(parts) : null
 }

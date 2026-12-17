@@ -33,6 +33,9 @@ export function shapeContainsPoint(shape: Shape, point: Point, tolerance = 0): b
     case 'freehand':
       // Coarse: the stroke's box. The Board model hit-tests strokes against their line.
       return boxContainsPoint(shape, point, tolerance)
+    case 'arrow':
+      // Arrows are hit only along their line; the Board model handles that (see `distanceToSegment`).
+      return false
     case 'text':
     case 'sticky':
       return boxContainsPoint(shape, point, tolerance)
@@ -72,4 +75,13 @@ export function boxBetween(a: Point, b: Point): Box {
     width: Math.abs(b.x - a.x),
     height: Math.abs(b.y - a.y),
   }
+}
+
+/** Distance from a point to the segment between two points. */
+export function distanceToSegment(point: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const lengthSquared = dx * dx + dy * dy
+  const t = lengthSquared === 0 ? 0 : Math.min(1, Math.max(0, ((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSquared))
+  return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy))
 }

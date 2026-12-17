@@ -50,13 +50,44 @@ export interface FreehandShape extends ShapeCommon {
   readonly points: readonly FreehandPoint[]
 }
 
+/** Font size for text and sticky note Shapes, in Board units. */
+export interface TextStyle {
+  readonly fontSize: number
+}
+
+/** A text Shape: shared text drawn in its stroke colour, wrapped to the box width. */
+export interface TextShape extends ShapeCommon, TextStyle {
+  readonly kind: 'text'
+  /** The shared text as a plain string (the Board model reads the character-level text). */
+  readonly text: string
+}
+
+export interface StickyStyle {
+  readonly stickyColor: string
+}
+
+/** A sticky note: a square coloured background with shared text on it. */
+export interface StickyShape extends ShapeCommon, TextStyle, StickyStyle {
+  readonly kind: 'sticky'
+  readonly text: string
+}
+
 /** Every Shape kind currently understood by the Board model. */
-export type Shape = RectangleShape | EllipseShape | FreehandShape
+export type Shape = RectangleShape | EllipseShape | FreehandShape | TextShape | StickyShape
+
+/** Properties that `updateShapes` may set. Kind-specific ones apply only to the kinds that have them. */
+export type ShapeProps = Partial<Style & TextStyle & StickyStyle>
 
 export type ShapeKind = Shape['kind']
 
 /** Input for creating a Shape. Style fields default when omitted. */
-export type ShapeInput = BoxShapeInput | FreehandInput
+export type ShapeInput = BoxShapeInput | FreehandInput | TextInput | StickyInput
+
+/** Input for a text Shape. It starts with empty text. */
+export type TextInput = { readonly kind: 'text' } & Box & Partial<Style> & Partial<TextStyle>
+
+/** Input for a sticky note. It starts with empty text. */
+export type StickyInput = { readonly kind: 'sticky' } & Box & Partial<Style> & Partial<TextStyle & StickyStyle>
 
 /** Input for a Shape whose geometry is just its box (rectangle, ellipse). */
 export type BoxShapeInput = { readonly kind: 'rectangle' | 'ellipse' } & Box & Partial<Style>

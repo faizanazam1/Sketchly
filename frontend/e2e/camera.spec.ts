@@ -1,4 +1,5 @@
-import { expect, test, type CDPSession } from './fixtures'
+import { expect, test } from './fixtures'
+import type { CDPSession } from '@playwright/test'
 import { allShapes, cameraOf, canvasBox, createBoard, drag, shapeCount } from './support'
 
 test('Ctrl+wheel zooms about the cursor, and a rectangle drawn after zooming lands at its Board coordinates', async ({

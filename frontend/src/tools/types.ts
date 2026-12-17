@@ -1,5 +1,5 @@
 import type { BoardModel } from '../board/BoardModel'
-import type { Box, FreehandPoint, Point, Style } from '../board/types'
+import type { Box, FreehandPoint, Point, ShapeProps } from '../board/types'
 import type { Selection } from './selection'
 
 /** What a tool may use: the Board (for queries and Commits) and the local selection. */
@@ -7,7 +7,9 @@ export interface ToolContext {
   readonly board: BoardModel
   readonly selection: Selection
   /** Style for new Shapes: the last style chosen in the Style panel. Empty means Board defaults. */
-  readonly newShapeStyle: Partial<Style>
+  readonly newShapeStyle: ShapeProps
+  /** Open the text editor on a text or sticky Shape (used right after placing one). */
+  readonly edit: (id: string) => void
   /**
    * Board units per CSS pixel at the current zoom. Tools multiply screen-sized tolerances
    * (handle reach, hit tolerance) by it, so they stay the same size on screen.

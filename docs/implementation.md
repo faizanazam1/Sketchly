@@ -173,3 +173,14 @@ What exists after ticket 02, and where it departs from the text above:
 - Frontend: `src/presence/` (`Presence.ts`, `identity.ts`, `PeopleList.tsx`, `NameDialog.tsx`). Presence publishes at most every 33 ms (leading and trailing). `BoardView` reports the cursor in Board coordinates and draws remote cursors and selections through the Renderer's context (the single Board-to-screen transform).
 - Tests: `frontend/src/presence/Presence.test.ts`, `frontend/tests/server/presence.test.ts`, `frontend/e2e/presence.spec.ts`. The e2e fixture `frontend/e2e/fixtures.ts` stores a default identity so the name prompt does not block other specs.
 
+## Implementation status (ticket 07)
+
+- Text and sticky Shapes (`kind: 'text'` and `kind: 'sticky'`) carry `fontSize`, and sticky notes also carry `stickyColor`. Their text is a `Y.Text` under key `text` in the Shape's map. Queries return it as a plain string.
+- Board model adds `insertText(id, index, str)` and `deleteText(id, index, length)`, one Commit each. Edits to a Shape that is gone are dropped. `updateShapes` takes `fontSize` and `stickyColor`.
+- Tools: `frontend/src/tools/textTool.ts` (T) and `stickyTool.ts` (S), built on `tools/placement.ts`. `ToolContext.edit(id)` opens the editor.
+- `frontend/src/canvas/TextEditor.ts` is the HTML text box, positioned by `BoardView.boardToScreenBox` (identity until the camera ticket). `canvas/textEdit.ts` has the input diff and caret mapping, and `canvas/textLayout.ts` the wrapping.
+- The page wraps the canvas in a relative `div` so the text box can be positioned over it.
+- Tests: `frontend/src/board/text.test.ts`, the text operations in `convergence.test.ts`, and `frontend/e2e/text.spec.ts`.
+- Presence and the camera (merged with ticket 08): remote cursors are drawn at a constant screen size through the camera, so the same Board point lands in the same place in every tab whatever its zoom. Remote selections are drawn in Board units. A presence change does not repaint everything: `remoteOverlayBox` (in `canvas/Renderer.ts`) is part of the overlay region, so the old and new places are repainted as a dirty region. Cursor and selection publish at about 30 Hz.
+- e2e: `frontend/e2e/presence.spec.ts` checks a cursor drawn at its Board point on a tab zoomed differently, and that moving it erases the old arrow.
+

@@ -167,7 +167,7 @@ function BoardCanvas({ board, awareness, role, identity, onRename }: BoardCanvas
     <>
       {view && <Toolbar view={view} />}
       {view && <StylePanel view={view} />}
-      <div className="board-canvas-area">
+      <div className="board-canvas-area" style={{ position: 'relative' }}>
         <canvas
           ref={canvasRef}
           data-testid="board-canvas"

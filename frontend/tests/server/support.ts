@@ -69,8 +69,21 @@ export async function freePort(): Promise<number> {
   })
 }
 
-/** Start uvicorn for the backend on `port`, against `databaseUrl`. Returns its process group leader PID. */
-export async function startServer(port: number, databaseUrl: string): Promise<number> {
+/** Small thresholds so compaction and batched flushes happen within a test. */
+export const TEST_SERVER_ENV: Readonly<Record<string, string>> = {
+  COMPACTION_THRESHOLD: '20',
+  FLUSH_INTERVAL_SECONDS: '0.05',
+}
+
+/**
+ * Start uvicorn for the backend on `port`, against `databaseUrl`. `overrides` replace
+ * the test defaults in TEST_SERVER_ENV. Returns its process group leader PID.
+ */
+export async function startServer(
+  port: number,
+  databaseUrl: string,
+  overrides: Readonly<Record<string, string>> = {},
+): Promise<number> {
   const child = spawn(
     'uv',
     ['run', 'uvicorn', 'sketchly.app:app', '--host', '127.0.0.1', '--port', String(port)],
@@ -79,6 +92,8 @@ export async function startServer(port: number, databaseUrl: string): Promise<nu
       detached: true,
       env: {
         ...process.env,
+        ...TEST_SERVER_ENV,
+        ...overrides,
         DATABASE_URL: databaseUrl,
         CORS_ORIGINS: 'http://localhost:5173',
       },

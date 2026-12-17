@@ -24,11 +24,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await pool.open()
+        live_boards = LiveBoards(
+            pool,
+            flush_interval_seconds=settings.flush_interval_seconds,
+            compaction_threshold=settings.compaction_threshold,
+        )
         app.state.pool = pool
-        app.state.live_boards = LiveBoards(pool)
+        app.state.live_boards = live_boards
+        live_boards.start()
         try:
             yield
         finally:
+            await live_boards.stop()
             await pool.close()
 
     app = FastAPI(title="Sketchly", lifespan=lifespan)

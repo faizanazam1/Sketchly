@@ -1,11 +1,21 @@
 """Registry of live Boards: one pycrdt Doc per open Board, shared by its connections.
 
 A live copy is loaded from Postgres (snapshot plus log) on the first join and dropped
-when the last Participant leaves. Every applied update is appended to the update log
-before it is broadcast.
+when the last Participant leaves. Applied updates are broadcast at once and queued on the
+Board's pending list; a background flusher appends them to the update log about once a
+second, and shutdown flushes everything. When the log since the last snapshot grows past
+the compaction threshold, and when the last Participant leaves, the full state is written
+as the new snapshot and the log entries it covers are deleted in the same transaction.
+
+Ordering: every database write for a Board happens under that Board's lock, and the
+snapshot is only taken after the pending batch has been written, so the snapshot always
+covers exactly the log rows up to `last_seq` (plus, at worst, updates that are still
+pending, which Yjs applies idempotently).
 """
 
 import asyncio
+import contextlib
+import logging
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
@@ -14,6 +24,8 @@ from psycopg_pool import AsyncConnectionPool
 from pycrdt import Doc
 
 from sketchly import boards_repo
+
+logger = logging.getLogger(__name__)
 
 # Outgoing frames: bytes are binary y-protocols messages, str is a JSON control message.
 Frame = bytes | str
@@ -33,27 +45,24 @@ class LiveBoard:
     board_id: uuid.UUID
     doc: Doc[Any] = field(default_factory=Doc)
     participants: set[Participant] = field(default_factory=set)
-    _loaded: bool = False
-    _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # Applied updates not yet appended to the update log, in apply order.
+    pending: list[bytes] = field(default_factory=list)
+    # Highest log seq written or loaded for this Board.
+    last_seq: int = 0
+    # Log entries written since the last snapshot.
+    log_count: int = 0
+    loaded: bool = False
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    retire_task: asyncio.Task[None] | None = None
 
-    async def ensure_loaded(self, pool: AsyncConnectionPool) -> None:
-        async with self._lock:
-            if self._loaded:
-                return
-            async with pool.connection() as conn:
-                state, updates = await boards_repo.load_document(conn, self.board_id)
-            if state is not None:
-                self.doc.apply_update(state)
-            for update in updates:
-                self.doc.apply_update(update)
-            self._loaded = True
+    def apply_update(self, update: bytes) -> None:
+        """Apply one update to the live copy and queue it for the update log."""
+        self.doc.apply_update(update)
+        self.pending.append(update)
 
-    async def apply_update(self, pool: AsyncConnectionPool, update: bytes) -> None:
-        """Apply one update to the live copy and append it to the update log."""
-        async with self._lock:
-            self.doc.apply_update(update)
-            async with pool.connection() as conn:
-                await boards_repo.append_update(conn, self.board_id, update)
+    def size_bytes(self) -> int:
+        """Board size: the length of the encoded full state of the live copy."""
+        return len(self.doc.get_update())
 
     def broadcast(self, sender: Participant, frame: Frame) -> None:
         for participant in self.participants:
@@ -62,15 +71,47 @@ class LiveBoard:
 
 
 class LiveBoards:
-    """The live registry for one server process."""
+    """The live registry for one server process, with its background flusher."""
 
-    def __init__(self, pool: AsyncConnectionPool) -> None:
+    def __init__(
+        self,
+        pool: AsyncConnectionPool,
+        *,
+        flush_interval_seconds: float = 1.0,
+        compaction_threshold: int = 500,
+    ) -> None:
         self._pool = pool
+        self._flush_interval = flush_interval_seconds
+        self._compaction_threshold = compaction_threshold
         self._boards: dict[uuid.UUID, LiveBoard] = {}
+        self._flusher: asyncio.Task[None] | None = None
+        self._retiring: set[asyncio.Task[None]] = set()
 
     @property
     def pool(self) -> AsyncConnectionPool:
         return self._pool
+
+    def get(self, board_id: uuid.UUID) -> LiveBoard | None:
+        return self._boards.get(board_id)
+
+    def start(self) -> None:
+        """Start the background flusher. Call from the app's lifespan startup."""
+        self._flusher = asyncio.create_task(self._flush_loop())
+
+    async def stop(self) -> None:
+        """Stop the flusher, let final saves finish, and flush everything still pending."""
+        if self._flusher is not None:
+            self._flusher.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._flusher
+            self._flusher = None
+        if self._retiring:
+            await asyncio.gather(*self._retiring, return_exceptions=True)
+        for live in list(self._boards.values()):
+            try:
+                await self._checkpoint(live, snapshot=False)
+            except Exception:
+                logger.exception("final flush of a live Board failed")
 
     async def join(self, board_id: uuid.UUID, participant: Participant) -> LiveBoard:
         live = self._boards.get(board_id)
@@ -79,7 +120,7 @@ class LiveBoards:
             self._boards[board_id] = live
         live.participants.add(participant)
         try:
-            await live.ensure_loaded(self._pool)
+            await self._ensure_loaded(live)
         except BaseException:
             self.leave(board_id, participant)
             raise
@@ -90,5 +131,85 @@ class LiveBoards:
         if live is None:
             return
         live.participants.discard(participant)
-        if not live.participants:
+        if live.participants or live.retire_task is not None:
+            return
+        if not live.loaded:
+            # The load failed, so there is nothing to save.
             del self._boards[board_id]
+            return
+        task = asyncio.create_task(self._retire(live))
+        live.retire_task = task
+        self._retiring.add(task)
+        task.add_done_callback(self._retiring.discard)
+
+    async def _retire(self, live: LiveBoard) -> None:
+        """Final save after the last Participant leaves; then drop the live copy.
+
+        A join that arrives meanwhile is still counted in `participants`, so the copy is kept
+        and reused. The copy is only dropped once it has no participants and no pending
+        updates, with no await between that check and the removal.
+        """
+        try:
+            while True:
+                await self._checkpoint(live, snapshot=True)
+                if live.participants:
+                    return
+                if live.pending:
+                    continue
+                if self._boards.get(live.board_id) is live:
+                    del self._boards[live.board_id]
+                return
+        except Exception:
+            # Keep the copy registered with its pending updates; the flusher retries them.
+            logger.exception("final save of a live Board failed")
+        finally:
+            live.retire_task = None
+
+    async def _ensure_loaded(self, live: LiveBoard) -> None:
+        async with live.lock:
+            if live.loaded:
+                return
+            async with self._pool.connection() as conn:
+                state, updates = await boards_repo.load_document(conn, live.board_id)
+            if state is not None:
+                live.doc.apply_update(state)
+            for _, update in updates:
+                live.doc.apply_update(update)
+            live.last_seq = updates[-1][0] if updates else 0
+            live.log_count = len(updates)
+            live.loaded = True
+
+    async def _checkpoint(self, live: LiveBoard, *, snapshot: bool) -> None:
+        """Write pending updates; then write a snapshot if asked or if the log is too long."""
+        async with live.lock:
+            if not live.loaded:
+                # Never snapshot a copy that was not loaded: it would overwrite the saved state.
+                return
+            await self._write_pending(live)
+            if snapshot or live.log_count > self._compaction_threshold:
+                state = live.doc.get_update()
+                async with self._pool.connection() as conn:
+                    await boards_repo.save_snapshot(conn, live.board_id, state, live.last_seq)
+                live.log_count = 0
+
+    async def _write_pending(self, live: LiveBoard) -> None:
+        if not live.pending:
+            return
+        batch = list(live.pending)
+        async with self._pool.connection() as conn, conn.transaction():
+            last_seq = await boards_repo.append_updates(conn, live.board_id, batch)
+        live.last_seq = last_seq
+        live.log_count += len(batch)
+        # Only the batch is removed: updates applied during the write stay queued.
+        del live.pending[: len(batch)]
+
+    async def _flush_loop(self) -> None:
+        while True:
+            await asyncio.sleep(self._flush_interval)
+            for live in list(self._boards.values()):
+                if not (live.pending or live.log_count > self._compaction_threshold):
+                    continue
+                try:
+                    await self._checkpoint(live, snapshot=False)
+                except Exception:
+                    logger.exception("background flush of a live Board failed")

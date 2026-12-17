@@ -2,7 +2,9 @@ import { DEFAULT_STYLE } from '../board/BoardModel'
 import { strokeSize } from '../board/freehand'
 import { boxesOverlap, inflate, unionBoxes } from '../board/geometry'
 import type { ArrowShape, Box, Point, Shape } from '../board/types'
+import { boxOfPoints } from '../board/arrows'
 import type { StrokeDraft } from '../tools/types'
+import type { ResolvedPreview } from '../presence/preview'
 import { type CameraState, boardToScreen, screenBoxToBoard } from './Camera'
 import { HANDLE_SIZE, handlePoints } from './handles'
 import { arrowHeadSize, paintArrow, paintShape, paintStroke } from './paint'
@@ -55,12 +57,44 @@ export function remoteCursorScreenBox(screen: { readonly x: number; readonly y: 
   }
 }
 
+/** Extra room, in Board units, around an arrow draft so its arrowhead is repainted. */
+export const ARROW_DRAFT_SLACK = arrowHeadSize(DEFAULT_STYLE.strokeWidth) + DEFAULT_STYLE.strokeWidth
+/** Opacity of a remote Preview's copies of Shapes, so the committed Board shows through. */
+const GHOST_ALPHA = 0.5
+/** Opacity of a remote arrow draft. */
+const DRAFT_ALPHA = 0.6
+
 /**
- * Board-space rectangle covering everything the remote Participants paint: their cursors and
- * the outlines of their selections. BoardView compares it with the previous frame to find the
- * regions to repaint. Null when no remote paints anything.
+ * Board-space rectangle covering what a remote Preview paints: a stroke, the copies of Shapes
+ * being moved or resized (with their outline), or a draft box or arrow. `unit` is Board units
+ * per CSS pixel. Null when there is nothing to paint.
  */
-export function remoteOverlayBox(camera: CameraState, remotes: readonly RemoteView[], shapes: readonly Shape[]): Box | null {
+export function previewBox(preview: ResolvedPreview, unit: number): Box | null {
+  switch (preview.kind) {
+    case 'stroke':
+      return draftBounds({ points: preview.points, strokeColor: preview.colour, strokeWidth: preview.strokeWidth })
+    case 'ghosts': {
+      const parts = preview.shapes.map((shape) => inflate(paintedBounds(shape), REMOTE_SELECTION_PADDING_PX * unit))
+      return parts.length > 0 ? unionBoxes(parts) : null
+    }
+    case 'outline':
+      return inflate(preview.box, unit)
+    case 'arrow':
+      return inflate(boxOfPoints([preview.start, preview.end]), ARROW_DRAFT_SLACK)
+  }
+}
+
+/**
+ * Board-space rectangle covering everything the remote Participants paint: their cursors, the
+ * outlines of their selections and their Previews. BoardView compares it with the previous frame
+ * to find the regions to repaint. Null when no remote paints anything.
+ */
+export function remoteOverlayBox(
+  camera: CameraState,
+  remotes: readonly RemoteView[],
+  shapes: readonly Shape[],
+  previews: readonly ResolvedPreview[] = [],
+): Box | null {
   const parts: Box[] = []
   const unit = 1 / camera.zoom
   for (const remote of remotes) {
@@ -72,6 +106,10 @@ export function remoteOverlayBox(camera: CameraState, remotes: readonly RemoteVi
     for (const shape of shapes) {
       if (selected.has(shape.id)) parts.push(inflate(paintedBounds(shape), REMOTE_SELECTION_PADDING_PX * unit))
     }
+  }
+  for (const preview of previews) {
+    const box = previewBox(preview, unit)
+    if (box) parts.push(box)
   }
   return parts.length > 0 ? unionBoxes(parts) : null
 }
@@ -94,6 +132,8 @@ export interface Scene {
   readonly arrowDraft?: { readonly start: Point; readonly end: Point } | null
   /** The text or sticky Shape being edited in the HTML text box. Its text is not drawn here. */
   readonly editingId?: string | null
+  /** Other Participants' Previews, resolved to Board geometry. Drawn above the Board, below cursors. */
+  readonly previews?: readonly ResolvedPreview[]
 }
 
 /** Where the scene is painted: the camera, and the screen rectangle (CSS pixels) to repaint. */
@@ -230,9 +270,60 @@ export class Renderer {
     // Remote presence last, so it sits above the local overlays. Cursors are drawn in screen space.
     const remotes = scene.remotes ?? []
     for (const remote of remotes) this.drawRemoteSelection(remote, scene.shapes, unit, region)
+    for (const preview of scene.previews ?? []) this.drawPreview(preview, unit, region)
     for (const remote of remotes) this.drawRemoteCursor(remote, camera, area, ratio)
     ctx.restore()
     return drawn
+  }
+
+  /**
+   * Another Participant's Preview, in their colour. A stroke is its outline so far; moved or
+   * resized Shapes are copies drawn semi-transparent over the committed Board; drafts are dashed.
+   */
+  private drawPreview(preview: ResolvedPreview, unit: number, region: Box): void {
+    const bounds = previewBox(preview, unit)
+    if (!bounds || !boxesOverlap(bounds, region)) return
+    const ctx = this.context
+    ctx.save()
+    switch (preview.kind) {
+      case 'stroke':
+        paintStroke(ctx, preview.points, preview.colour, preview.strokeWidth, false)
+        break
+      case 'ghosts': {
+        ctx.globalAlpha = GHOST_ALPHA
+        for (const shape of preview.shapes) {
+          if (boxesOverlap(paintedBounds(shape), region)) paintShape(ctx, shape)
+        }
+        ctx.globalAlpha = 1
+        ctx.setLineDash([4 * unit, 3 * unit])
+        ctx.strokeStyle = preview.colour
+        ctx.lineWidth = 1.5 * unit
+        const pad = REMOTE_SELECTION_PADDING_PX * unit
+        for (const shape of preview.shapes) {
+          ctx.strokeRect(shape.x - pad, shape.y - pad, shape.width + pad * 2, shape.height + pad * 2)
+        }
+        break
+      }
+      case 'outline': {
+        const { x, y, width, height } = preview.box
+        ctx.setLineDash([6 * unit, 4 * unit])
+        ctx.strokeStyle = preview.colour
+        ctx.lineWidth = 1.5 * unit
+        if (preview.shape === 'rectangle') {
+          ctx.strokeRect(x, y, width, height)
+        } else {
+          ctx.beginPath()
+          ctx.ellipse(x + width / 2, y + height / 2, width / 2, height / 2, 0, 0, Math.PI * 2)
+          ctx.stroke()
+        }
+        break
+      }
+      case 'arrow':
+        ctx.globalAlpha = DRAFT_ALPHA
+        paintArrow(ctx, preview.start, preview.end, preview.colour, DEFAULT_STYLE.strokeWidth)
+        break
+    }
+    ctx.restore()
   }
 
   /** Another Participant's selection: dashed outlines in their colour, in Board units. */

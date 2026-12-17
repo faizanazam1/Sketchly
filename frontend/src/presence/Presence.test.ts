@@ -3,6 +3,7 @@ import * as Y from 'yjs'
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness'
 import { Presence, PRESENCE_THROTTLE_MS, parsePresenceState, type PresenceState } from './Presence'
 import { pickColour, PALETTE, loadIdentity, saveIdentity, normaliseName, IDENTITY_STORAGE_KEY } from './identity'
+import { PREVIEW_HEARTBEAT_MS, PREVIEW_TTL_MS, type PreviewBody } from './preview'
 
 const alice = { name: 'Alice', colour: '#e4572e' }
 const bob = { name: 'Bob', colour: '#17a2b8' }
@@ -161,9 +162,10 @@ describe('parsePresenceState', () => {
 
   it('accepts a well-formed state, with or without a preview', () => {
     expect(parsePresenceState(valid)).toEqual(valid)
-    expect(parsePresenceState({ ...valid, cursor: null, preview: { kind: 'stroke' } })).toMatchObject({
+    const preview = { kind: 'stroke', seq: 3, strokeWidth: 2, points: [[1, 2, 0.5]] }
+    expect(parsePresenceState({ ...valid, cursor: null, preview })).toMatchObject({
       cursor: null,
-      preview: { kind: 'stroke' },
+      preview,
     })
   })
 
@@ -178,6 +180,7 @@ describe('parsePresenceState', () => {
     ['a cursor missing a coordinate', { ...valid, cursor: { x: 1 } }],
     ['a selection with non-strings', { ...valid, selection: ['a', 3] }],
     ['a preview that is not an object', { ...valid, preview: 'stroke' }],
+    ['a preview with malformed points', { ...valid, preview: { kind: 'stroke', seq: 1, strokeWidth: 2, points: [[1]] } }],
   ])('rejects %s', (_label, value) => {
     expect(parsePresenceState(value)).toBeNull()
   })
@@ -206,5 +209,126 @@ describe('identity storage', () => {
     expect(normaliseName('   ')).toBeNull()
     expect(PALETTE).toContain(pickColour(() => 0.999))
     expect(pickColour(() => 0)).toBe(PALETTE[0])
+  })
+})
+
+describe('Presence previews', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const stroke = (x: number): PreviewBody => ({ kind: 'stroke', strokeWidth: 2, points: [[x, 0, 0.5]] })
+
+  it('shows a Preview to the others, and clears it at once rather than after the throttle', () => {
+    const [a, b, done] = pair()
+    const drawer = new Presence(a, { identity: alice, role: 'editor' })
+    const viewer = new Presence(b, { identity: bob, role: 'editor' })
+
+    drawer.setPreview(stroke(1))
+    vi.advanceTimersByTime(PRESENCE_THROTTLE_MS)
+    expect(viewer.remotes()[0]?.preview).toMatchObject({ kind: 'stroke', points: [[1, 0, 0.5]] })
+
+    // A change inside the throttle window is still pending when the gesture ends.
+    drawer.setPreview(stroke(2))
+    drawer.setPreview(null)
+    expect(viewer.remotes()[0]?.preview).toBeUndefined()
+    vi.advanceTimersByTime(10 * PRESENCE_THROTTLE_MS)
+    expect(viewer.remotes()[0]?.preview).toBeUndefined()
+
+    drawer.destroy()
+    viewer.destroy()
+    done()
+  })
+
+  it('republishes a Preview every second while it is set, with a new sequence number each time', () => {
+    const [a, b, done] = pair()
+    const drawer = new Presence(a, { identity: alice, role: 'editor' })
+    const viewer = new Presence(b, { identity: bob, role: 'editor' })
+
+    drawer.setPreview(stroke(1))
+    vi.advanceTimersByTime(PRESENCE_THROTTLE_MS)
+    const first = viewer.remotes()[0]?.preview?.seq
+    expect(first).toBeDefined()
+
+    vi.advanceTimersByTime(PREVIEW_HEARTBEAT_MS)
+    expect(viewer.remotes()[0]?.preview?.seq).toBe((first ?? 0) + 1)
+    vi.advanceTimersByTime(3 * PREVIEW_HEARTBEAT_MS)
+    expect(viewer.remotes()[0]?.preview?.seq).toBe((first ?? 0) + 4)
+
+    drawer.setPreview(null)
+    const stopped = viewer.remotes()[0]?.preview
+    expect(stopped).toBeUndefined()
+    vi.advanceTimersByTime(5 * PREVIEW_HEARTBEAT_MS)
+    expect(viewer.remotes()[0]?.preview).toBeUndefined()
+
+    drawer.destroy()
+    viewer.destroy()
+    done()
+  })
+
+  it('keeps a refreshed Preview visible for as long as it is refreshed', () => {
+    const [a, b, done] = pair()
+    const drawer = new Presence(a, { identity: alice, role: 'editor' })
+    const viewer = new Presence(b, { identity: bob, role: 'editor' })
+
+    drawer.setPreview(stroke(1))
+    vi.advanceTimersByTime(3 * PREVIEW_TTL_MS)
+    expect(viewer.remotes()[0]?.preview).toBeDefined()
+
+    drawer.destroy()
+    viewer.destroy()
+    done()
+  })
+
+  it('hides a Preview that is not refreshed for about five seconds, on the receiver clock', () => {
+    const [a, b, done] = pair()
+    const drawer = new Presence(a, { identity: alice, role: 'editor' })
+    const viewer = new Presence(b, { identity: bob, role: 'editor' })
+    const hidden: boolean[] = []
+    viewer.subscribe((remotes) => hidden.push(remotes[0]?.preview === undefined))
+
+    drawer.setPreview(stroke(1))
+    vi.advanceTimersByTime(PRESENCE_THROTTLE_MS)
+    // Freeze the drawer: its Preview goes stale without any further update.
+    drawer.pausePublishing(true)
+    const received = Date.now()
+
+    vi.advanceTimersByTime(PREVIEW_TTL_MS - 1)
+    expect(viewer.remotes()[0]?.preview).toBeDefined()
+
+    vi.advanceTimersByTime(1)
+    expect(viewer.remotes()[0]?.preview).toBeUndefined()
+    expect(viewer.remotes()[0]?.cursor).toBeNull()
+    expect(Date.now() - received).toBe(PREVIEW_TTL_MS)
+    expect(hidden.at(-1)).toBe(true)
+
+    // The drawer's presence itself is still there; it is only the Preview that is hidden.
+    expect(viewer.remotes().map((r) => r.name)).toEqual(['Alice'])
+
+    drawer.destroy()
+    viewer.destroy()
+    done()
+  })
+
+  it('shows the Preview again when the drawer publishes once more', () => {
+    const [a, b, done] = pair()
+    const drawer = new Presence(a, { identity: alice, role: 'editor' })
+    const viewer = new Presence(b, { identity: bob, role: 'editor' })
+
+    drawer.setPreview(stroke(1))
+    vi.advanceTimersByTime(PRESENCE_THROTTLE_MS)
+    drawer.pausePublishing(true)
+    vi.advanceTimersByTime(PREVIEW_TTL_MS)
+    expect(viewer.remotes()[0]?.preview).toBeUndefined()
+
+    drawer.pausePublishing(false)
+    expect(viewer.remotes()[0]?.preview).toBeDefined()
+
+    drawer.destroy()
+    viewer.destroy()
+    done()
   })
 })

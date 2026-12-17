@@ -1,5 +1,13 @@
 import type { Awareness } from 'y-protocols/awareness'
 import { MAX_NAME_LENGTH, type Identity } from './identity'
+import {
+  PREVIEW_HEARTBEAT_MS,
+  isPreviewFresh,
+  nextPreviewExpiry,
+  parsePreview,
+  type Preview,
+  type PreviewBody,
+} from './preview'
 
 export type Role = 'editor' | 'viewer'
 
@@ -9,12 +17,6 @@ export interface Point {
   readonly y: number
 }
 
-/**
- * An in-progress action other Participants should see (a stroke, a dragged Shape). Filled in by
- * the preview ticket; here it is only carried and checked to be an object.
- */
-export type PresencePreview = Readonly<Record<string, unknown>>
-
 /** What one Participant publishes through awareness. */
 export interface PresenceState {
   readonly name: string
@@ -22,7 +24,8 @@ export interface PresenceState {
   readonly role: Role
   readonly cursor: Point | null
   readonly selection: readonly string[]
-  readonly preview?: PresencePreview
+  /** An in-progress gesture (see `preview.ts`). Absent when the Participant is not drawing or dragging. */
+  readonly preview?: Preview
 }
 
 export interface RemotePresence extends PresenceState {
@@ -59,9 +62,11 @@ export function parsePresenceState(value: unknown): PresenceState | null {
     if (parsedCursor === null) return null
   }
   if (!Array.isArray(selection) || !selection.every((id) => typeof id === 'string')) return null
-  if (preview !== undefined && !isRecord(preview)) return null
   const state: PresenceState = { name, colour, role, cursor: parsedCursor, selection: [...selection] }
-  return preview === undefined ? state : { ...state, preview }
+  if (preview === undefined) return state
+  // A malformed Preview makes the whole state malformed: nothing from that Participant is shown.
+  const parsed = parsePreview(preview)
+  return parsed === null ? null : { ...state, preview: parsed }
 }
 
 export interface PresenceOptions {
@@ -70,10 +75,32 @@ export interface PresenceOptions {
   readonly throttleMs?: number
 }
 
+/** The Presence a remote Participant is last known to publish, and when this tab received it. */
+interface PreviewSeen {
+  readonly seq: number
+  /** This tab's clock when the Preview's sequence number last changed. Remote clocks are not used. */
+  readonly receivedAt: number
+}
+
+function withoutPreview(remote: RemotePresence): RemotePresence {
+  return {
+    clientId: remote.clientId,
+    name: remote.name,
+    colour: remote.colour,
+    role: remote.role,
+    cursor: remote.cursor,
+    selection: remote.selection,
+  }
+}
+
 /**
  * This Participant's Presence over an awareness instance. Local changes are published through
  * awareness, throttled to about 30 Hz with a leading and a trailing update. Remote states are
  * read from awareness, own state excluded, and malformed ones ignored.
+ *
+ * A Preview (an in-progress gesture) is published with the same throttle, and while it is set it is
+ * republished at least every PREVIEW_HEARTBEAT_MS. Clearing it publishes at once. Receivers hide a
+ * remote Preview that has not changed for PREVIEW_TTL_MS on their own clock.
  */
 export class Presence {
   private local: PresenceState
@@ -81,6 +108,13 @@ export class Presence {
   private lastEmit = Number.NEGATIVE_INFINITY
   private timer: ReturnType<typeof setTimeout> | null = null
   private dirty = false
+  private paused = false
+  private previewBody: PreviewBody | null = null
+  private previewSeq = 0
+  private heartbeat: ReturnType<typeof setInterval> | null = null
+  private expiry: ReturnType<typeof setTimeout> | null = null
+  private previewSeen = new Map<number, PreviewSeen>()
+  private parsedRemotes: readonly RemotePresence[] = []
   private remoteStates: readonly RemotePresence[] = []
   private readonly listeners = new Set<(remotes: readonly RemotePresence[]) => void>()
 
@@ -101,7 +135,10 @@ export class Presence {
     this.refreshRemotes()
   }
 
-  /** The remote Participants, in client ID order. The same array is returned until something changes. */
+  /**
+   * The remote Participants, in client ID order. A remote Preview that is no longer fresh is
+   * left out. The same array is returned until something changes.
+   */
   remotes(): readonly RemotePresence[] {
     return this.remoteStates
   }
@@ -135,10 +172,45 @@ export class Presence {
     this.touch()
   }
 
+  /**
+   * Publish the Preview of the gesture in progress (throttled), or clear it with null. Clearing is
+   * published at once, so the Commit that replaces the Preview is seen with it.
+   */
+  setPreview(body: PreviewBody | null): void {
+    if (body === null) {
+      if (this.previewBody === null) return
+      this.previewBody = null
+      this.stopHeartbeat()
+      if (this.timer !== null) clearTimeout(this.timer)
+      this.timer = null
+      this.emit()
+      return
+    }
+    this.previewBody = body
+    if (this.heartbeat === null) {
+      this.heartbeat = setInterval(() => this.emit(), PREVIEW_HEARTBEAT_MS)
+    }
+    this.touch()
+  }
+
+  /**
+   * Test seam: while paused nothing is published, heartbeats included, so a Preview published
+   * before the pause goes stale on other Participants' screens. Resuming publishes the current state.
+   */
+  pausePublishing(paused: boolean): void {
+    if (paused === this.paused) return
+    this.paused = paused
+    if (!paused) this.emit()
+  }
+
   /** Remove this Participant's presence from everyone else's view. */
   destroy(): void {
     if (this.timer !== null) clearTimeout(this.timer)
     this.timer = null
+    this.stopHeartbeat()
+    if (this.expiry !== null) clearTimeout(this.expiry)
+    this.expiry = null
+    this.previewBody = null
     this.awareness.off('change', this.refreshRemotes)
     this.listeners.clear()
     this.awareness.setLocalState(null)
@@ -160,21 +232,75 @@ export class Presence {
     }
   }
 
+  private stopHeartbeat(): void {
+    if (this.heartbeat !== null) clearInterval(this.heartbeat)
+    this.heartbeat = null
+  }
+
   private emit(): void {
+    if (this.paused) {
+      this.dirty = true
+      return
+    }
     this.dirty = false
     this.lastEmit = Date.now()
-    this.awareness.setLocalState(this.local)
+    this.awareness.setLocalState(this.wireState())
+  }
+
+  /** The local state with the Preview, if any. Every publish gets a new sequence number. */
+  private wireState(): PresenceState {
+    if (this.previewBody === null) return this.local
+    this.previewSeq += 1
+    const preview: Preview = { ...this.previewBody, seq: this.previewSeq }
+    return { ...this.local, preview }
   }
 
   private readonly refreshRemotes = (): void => {
-    const next: RemotePresence[] = []
+    const now = Date.now()
+    const parsed: RemotePresence[] = []
+    const previewing = new Set<number>()
     for (const [clientId, value] of this.awareness.getStates()) {
       if (clientId === this.awareness.clientID) continue
       const state = parsePresenceState(value)
-      if (state !== null) next.push({ ...state, clientId })
+      if (state === null) continue
+      parsed.push({ ...state, clientId })
+      if (state.preview) {
+        previewing.add(clientId)
+        const seen = this.previewSeen.get(clientId)
+        if (!seen || seen.seq !== state.preview.seq) this.previewSeen.set(clientId, { seq: state.preview.seq, receivedAt: now })
+      }
     }
-    next.sort((a, b) => a.clientId - b.clientId)
-    this.remoteStates = next
-    for (const listener of this.listeners) listener(next)
+    for (const clientId of this.previewSeen.keys()) {
+      if (!previewing.has(clientId)) this.previewSeen.delete(clientId)
+    }
+    parsed.sort((a, b) => a.clientId - b.clientId)
+    this.parsedRemotes = parsed
+    this.publishRemotes(now)
+  }
+
+  /** Hide the remote Previews that have gone stale, then tell the listeners. */
+  private publishRemotes(now: number): void {
+    this.remoteStates = this.parsedRemotes.map((remote) => {
+      if (!remote.preview) return remote
+      const seen = this.previewSeen.get(remote.clientId)
+      return seen && isPreviewFresh(seen.receivedAt, now) ? remote : withoutPreview(remote)
+    })
+    this.scheduleExpiry(now)
+    for (const listener of this.listeners) listener(this.remoteStates)
+  }
+
+  /** Wake up when the next remote Preview goes stale, so its ghost is erased even if nothing else changes. */
+  private scheduleExpiry(now: number): void {
+    if (this.expiry !== null) clearTimeout(this.expiry)
+    this.expiry = null
+    const wait = nextPreviewExpiry(
+      [...this.previewSeen.values()].map((seen) => seen.receivedAt),
+      now,
+    )
+    if (wait === null) return
+    this.expiry = setTimeout(() => {
+      this.expiry = null
+      this.publishRemotes(Date.now())
+    }, wait)
   }
 }

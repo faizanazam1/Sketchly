@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { BoardView } from '../canvas/BoardView'
+import { BoardView, type RedrawStats } from '../canvas/BoardView'
+import type { CameraState } from '../canvas/Camera'
 import type { BoardModel } from '../board/BoardModel'
+import { stressRectangles } from '../dev/stress'
 import { StylePanel } from '../ui/StylePanel'
 import { Toolbar } from '../ui/Toolbar'
 import ConnectionBanner from '../sync/ConnectionBanner'
@@ -19,7 +21,15 @@ export interface BoardLinks {
 declare global {
   interface Window {
     /** Test hook: present only in development and test builds. */
-    __sketchly?: { board: BoardModel; selectedIds: () => string[] }
+    __sketchly?: {
+      board: BoardModel
+      selectedIds: () => string[]
+      /** This tab's camera (zoom and pan). Local to the tab. */
+      camera: () => CameraState
+      redrawStats: () => RedrawStats
+      resetRedrawStats: () => void
+      repaintAll: () => void
+    }
   }
 }
 
@@ -57,12 +67,27 @@ function BoardCanvas({ board }: { board: BoardModel }) {
   const [view, setView] = useState<BoardView | null>(null)
 
   useEffect(() => {
+    // Development only: `?stress=N` fills an empty Board with N rectangles for performance checks.
+    const stress = import.meta.env.DEV ? Number(new URLSearchParams(window.location.search).get('stress')) : 0
+    if (Number.isInteger(stress) && stress > 0 && board.getShapes().length === 0) {
+      board.createShapes(stressRectangles(stress))
+    }
+  }, [board])
+
+  useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
     const view = new BoardView(canvas, board)
     setView(view)
     if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
-      window.__sketchly = { board, selectedIds: () => view.selection.list() }
+      window.__sketchly = {
+        board,
+        selectedIds: () => view.selection.list(),
+        camera: () => view.getCamera(),
+        redrawStats: () => view.redrawStats(),
+        resetRedrawStats: () => view.resetRedrawStats(),
+        repaintAll: () => view.repaintAll(),
+      }
     }
     return () => {
       setView(null)

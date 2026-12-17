@@ -325,4 +325,32 @@ describe('BoardModel hit testing', () => {
     expect(board.shapesInRect({ x: 0, y: 0, width: 10, height: 10 }).map((s) => s.id)).toEqual([a])
     expect(board.shapesInRect({ x: 200, y: 200, width: 10, height: 10 })).toEqual([])
   })
+
+  it('creates many Shapes in one Commit, in the given stacking order', () => {
+    const board = new BoardModel()
+    const ids = board.createShapes([rect, { ...rect, x: 500 }, { ...rect, x: 900 }])
+    expect(board.getShapes().map((shape) => shape.id)).toEqual(ids)
+
+    board.undo()
+    expect(board.getShapes()).toEqual([])
+  })
+
+  it('keeps the stacking order current after a remote change', () => {
+    const local = new BoardModel()
+    const remote = new BoardModel()
+    local.createShape(rect)
+    exchange(local, remote)
+    expect(local.getShapes()).toHaveLength(1)
+
+    const top = remote.createShape({ ...rect, x: 700 })
+    exchange(local, remote)
+    expect(local.getShapes().map((shape) => shape.id).at(-1)).toBe(top)
+  })
+
+  it('applies a hit tolerance when one is given', () => {
+    const board = new BoardModel()
+    const id = board.createShape({ ...rect, x: 100, width: 50 })
+    expect(board.shapesAtPoint({ x: 92, y: 40 })).toEqual([])
+    expect(board.shapesAtPoint({ x: 92, y: 40 }, 10).map((shape) => shape.id)).toEqual([id])
+  })
 })

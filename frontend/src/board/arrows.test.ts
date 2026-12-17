@@ -235,4 +235,22 @@ describe('arrow ends', () => {
     ])
     expect(arrowOf(board, arrow).start).toEqual({ x: 200, y: 50, attached: true, shapeId: rect })
   })
+
+  it('reports a bound arrow as changed when its target changes, even if the arrow itself was not written', () => {
+    const board = new BoardModel()
+    const rect = board.createShape(box100)
+    const unrelated = board.createShape({ ...box100, x: 500 })
+    const arrow = board.createArrow({
+      start: { type: 'bound', shapeId: rect, ax: 0.5, ay: 0.5, x: 0, y: 0 },
+      end: { type: 'free', x: 300, y: 50 },
+    })
+    const seen: string[][] = []
+    board.subscribe((ids) => seen.push([...ids]))
+
+    board.deleteShapes([rect])
+
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).toEqual(expect.arrayContaining([rect, arrow]))
+    expect(seen[0]).not.toContain(unrelated)
+  })
 })

@@ -1,19 +1,27 @@
-import type { BoardModel } from '../board/BoardModel'
-import { unionBoxes } from '../board/geometry'
-import type { ArrowShape, Point, Shape, Style } from '../board/types'
+import { DEFAULT_STYLE, type BoardModel } from '../board/BoardModel'
 import { boxOfPoints, mapPoint } from '../board/arrows'
+import { inflate, unionBoxes } from '../board/geometry'
+import type { ArrowShape, Box, Point, Shape, Style } from '../board/types'
 import { DEFAULT_TOOL, findTool, type ToolId } from '../tools/registry'
 import { Selection } from '../tools/selection'
 import {
   EMPTY_OVERLAY,
   type Gesture,
-  type Overlay,
   type Modifiers,
+  type Overlay,
   type PointerSample,
   type ToolContext,
   type ToolDefinition,
 } from '../tools/types'
-import { Renderer, type Scene } from './Renderer'
+import {
+  Camera,
+  type CameraState,
+  boardBoxToScreen,
+  clampZoom,
+  sameCamera,
+  screenToBoard,
+} from './Camera'
+import { Renderer, type Scene, arrowHeadSize, draftBounds, paintedBounds } from './Renderer'
 
 /** What the toolbar shows. Replaced (not mutated) on every change. */
 export interface ViewState {
@@ -25,28 +33,87 @@ export interface ViewState {
   readonly selectedStyle: Style | null
 }
 
+/** Timings and counts of repaints since the last reset. Read by the development test hook. */
+export interface RedrawStats {
+  readonly paints: number
+  readonly fullPaints: number
+  readonly totalMs: number
+  readonly maxMs: number
+  readonly lastMs: number
+  readonly lastFull: boolean
+  /** Shapes drawn by the last paint (culled Shapes are not counted). */
+  readonly lastShapesDrawn: number
+}
+
 type ViewListener = (state: ViewState) => void
 
+/** Slack added around a repaint rectangle, in CSS pixels, for selection outlines and handles. */
+const REPAINT_PADDING_PX = 12
+/** A dirty region covering more than this share of the canvas is repainted in full. */
+const FULL_REPAINT_SHARE = 0.5
+/** Wheel zoom per unit of deltaY (after normalising to pixels). */
+const WHEEL_ZOOM_RATE = 0.002
+/** Multiplier to turn wheel line and page deltas into pixels. */
+const WHEEL_LINE_PX = 16
+/** Pressure reported for mouse and touch, which have none. */
+const MOUSE_PRESSURE = 0.5
+
+type Paint = { readonly kind: 'skip' } | { readonly kind: 'full' } | { readonly kind: 'region'; readonly clip: Box }
+const SKIP: Paint = { kind: 'skip' }
+const FULL: Paint = { kind: 'full' }
+
 /**
- * Wires one canvas to one Board model. It redraws on change notifications, routes pointer events
- * to the active tool's gesture, and exposes the editing commands the toolbar needs. The camera is
- * identity (no zoom or pan yet). Selection is local UI state, held here, not in the Board.
+ * What a pointer is doing. A press starts one of these, and a second pointer during a tool
+ * gesture cancels the tool and switches to pinch.
+ */
+type Mode =
+  | { readonly kind: 'idle' }
+  | { readonly kind: 'tool'; readonly pointerId: number }
+  | { readonly kind: 'pan'; readonly pointerId: number }
+  | { readonly kind: 'pinch'; startZoom: number; startDistance: number; anchor: Point }
+
+/**
+ * Wires one canvas to one Board model. It owns the local camera, routes pointer and wheel input
+ * (tools receive Board coordinates), and repaints only the regions that changed.
+ * Selection is local UI state, held here, not in the Board.
+ *
+ * Input: wheel with Ctrl (and trackpad pinch, which browsers report as Ctrl+wheel) zooms about
+ * the cursor. A plain wheel pans. Space+drag or middle-button drag pans. Two pointers pinch-zoom
+ * and pan; a single pointer (mouse, pen or touch) uses the active tool.
  */
 export class BoardView {
   readonly selection = new Selection()
 
   private readonly renderer: Renderer
+  private readonly camera = new Camera()
   private readonly controller = new AbortController()
   private readonly unsubscribeBoard: () => void
   private readonly unsubscribeSelection: () => void
   private readonly resizeObserver: ResizeObserver
   private readonly listeners = new Set<ViewListener>()
+  private readonly pointers = new Map<number, Point>()
+  private mode: Mode = { kind: 'idle' }
+  private spaceHeld = false
   private frame: number | null = null
   private toolId: ToolId = DEFAULT_TOOL
   private gesture: Gesture | null = null
   private state: ViewState
   /** The last style chosen in the Style panel; applied to new Shapes. Empty means Board defaults. */
   private newShapeStyle: Partial<Style> = {}
+
+  /**
+   * Repaint bookkeeping. `paintedBounds` holds each Shape's painted box in Board units, as last
+   * drawn, and is updated only for IDs that may have changed: those reported by the Board, those
+   * under the gesture now, and those that were under it last frame.
+   */
+  private readonly paintedBounds = new Map<string, Box>()
+  private paintedOverlay: Box | null = null
+  private paintedCamera: CameraState | null = null
+  private overlayIds = new Set<string>()
+  private changedIds = new Set<string>()
+  private primed = false
+  private needsFullPaint = true
+  private stats: RedrawStats = emptyStats()
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -55,15 +122,24 @@ export class BoardView {
     this.renderer = new Renderer(canvas)
     this.renderer.resize()
     this.state = this.snapshot()
-    this.unsubscribeBoard = board.subscribe(() => this.onBoardChanged())
-    this.unsubscribeSelection = this.selection.subscribe(() => this.publish())
+    this.unsubscribeBoard = board.subscribe((ids) => this.onBoardChanged(ids))
+    this.unsubscribeSelection = this.selection.subscribe(() => {
+      this.publish()
+      this.scheduleDraw()
+    })
     const signal = this.controller.signal
     canvas.addEventListener('pointerdown', this.onPointerDown, { signal })
     canvas.addEventListener('pointermove', this.onPointerMove, { signal })
     canvas.addEventListener('pointerup', this.onPointerUp, { signal })
     canvas.addEventListener('pointercancel', this.onPointerCancel, { signal })
+    canvas.addEventListener('wheel', this.onWheel, { signal, passive: false })
+    canvas.addEventListener('mousedown', preventMiddleButtonScroll, { signal })
+    window.addEventListener('keydown', this.onKeyDown, { signal })
+    window.addEventListener('keyup', this.onKeyUp, { signal })
+    window.addEventListener('blur', this.onBlur, { signal })
     this.resizeObserver = new ResizeObserver(() => {
       this.renderer.resize()
+      this.needsFullPaint = true
       this.scheduleDraw()
     })
     this.resizeObserver.observe(canvas)
@@ -85,13 +161,24 @@ export class BoardView {
     }
   }
 
-  chooseTool(id: ToolId): void {
-    if (id === this.toolId) return
-    this.gesture?.cancel()
-    this.gesture = null
-    this.toolId = id
+  /** This tab's camera. It is never shared with other Participants. */
+  getCamera(): CameraState {
+    return this.camera.state
+  }
+
+  /** Repaint statistics since the last reset. */
+  redrawStats(): RedrawStats {
+    return this.stats
+  }
+
+  resetRedrawStats(): void {
+    this.stats = emptyStats()
+  }
+
+  /** Repaint the whole canvas on the next frame, instead of only the changed regions. */
+  repaintAll(): void {
+    this.needsFullPaint = true
     this.scheduleDraw()
-    this.publish()
   }
 
   /** Set style properties on the selection as one Commit, and make them the style of new Shapes. */
@@ -106,6 +193,15 @@ export class BoardView {
 
   sendToBack(): void {
     this.board.sendToBack(this.selection.list())
+  }
+
+  chooseTool(id: ToolId): void {
+    if (id === this.toolId) return
+    this.gesture?.cancel()
+    this.gesture = null
+    this.toolId = id
+    this.scheduleDraw()
+    this.publish()
   }
 
   undo(): void {
@@ -134,7 +230,8 @@ export class BoardView {
     this.frame = null
   }
 
-  private onBoardChanged(): void {
+  private onBoardChanged(ids: ReadonlySet<string>): void {
+    for (const id of ids) this.changedIds.add(id)
     this.selection.retain((id) => this.board.getShape(id) !== undefined)
     this.scheduleDraw()
     this.publish()
@@ -166,76 +263,283 @@ export class BoardView {
   }
 
   private draw(): void {
+    const started = performance.now()
+    const camera = this.camera.state
     const overlay = this.gesture?.overlay ?? EMPTY_OVERLAY
-    const shapes = this.board.getShapes().map((shape) => applyOverlay(shape, overlay))
-    const showsSelection = this.activeTool.showsSelection
-    const selectedIds = new Set(showsSelection ? this.selection.list() : [])
-    const selected = shapes.filter((shape) => selectedIds.has(shape.id))
+    const base = this.board.getShapes()
+    const shapes = overlay.geometry.size === 0 && !overlay.arrowPreview ? base : base.map((shape) => applyOverlay(shape, overlay))
+
+    const dirty = this.updatePaintedBounds(base, overlay)
+    const selectedIds = new Set(this.activeTool.showsSelection ? this.selection.list() : [])
+    const selected: Shape[] = []
+    for (const id of selectedIds) {
+      const shape = this.board.getShape(id)
+      if (shape) selected.push(applyOverlay(shape, overlay))
+    }
+    const selectionBounds = selected.length > 0 ? unionBoxes(selected) : null
     const scene: Scene = {
       shapes,
       selectedIds,
-      selectionBounds: selected.length > 0 ? unionBoxes(selected) : null,
+      selectionBounds,
       outline: overlay.outline,
       stroke: overlay.stroke ?? null,
       highlightId: overlay.highlightId ?? null,
       arrowDraft: overlay.arrowPreview?.id === null ? overlay.arrowPreview : null,
     }
-    this.renderer.draw(scene)
+    const overlayBox = overlayRegion(scene, selected)
+    if (!sameOptionalBox(overlayBox, this.paintedOverlay)) {
+      if (this.paintedOverlay) dirty.push(this.paintedOverlay)
+      if (overlayBox) dirty.push(overlayBox)
+    }
+
+    const plan = this.planPaint(camera, dirty)
+    let shapesDrawn = 0
+    if (plan.kind !== 'skip') {
+      shapesDrawn = this.renderer.draw(scene, { camera, clip: plan.kind === 'region' ? plan.clip : null })
+    }
+
+    this.paintedOverlay = overlayBox
+    this.paintedCamera = camera
+    this.overlayIds = overlayIdsOf(overlay)
+    this.changedIds = new Set()
+    this.needsFullPaint = false
+    if (plan.kind !== 'skip') this.recordPaint(started, plan.kind === 'full', shapesDrawn)
   }
 
-  private sampleOf(event: PointerEvent): PointerSample {
+  /**
+   * Bring the painted bounds up to date for the Shapes that may have changed, and return the
+   * old and new boxes of those that did. The first paint looks at every Shape.
+   */
+  private updatePaintedBounds(base: readonly Shape[], overlay: Overlay): Box[] {
+    const touched = new Set<string>(this.changedIds)
+    for (const id of overlayIdsOf(overlay)) touched.add(id)
+    for (const id of this.overlayIds) touched.add(id)
+    if (!this.primed) {
+      for (const shape of base) touched.add(shape.id)
+      this.primed = true
+    }
+    const dirty: Box[] = []
+    for (const id of touched) {
+      const shape = this.board.getShape(id)
+      const after = shape ? paintedBounds(applyOverlay(shape, overlay)) : undefined
+      const before = this.paintedBounds.get(id)
+      if (before && after && sameBox(before, after) && !this.changedIds.has(id)) continue
+      if (before) dirty.push(before)
+      if (after) {
+        dirty.push(after)
+        this.paintedBounds.set(id, after)
+      } else {
+        this.paintedBounds.delete(id)
+      }
+    }
+    return dirty
+  }
+
+  /**
+   * Decide what to repaint: nothing, everything, or one rectangle around the dirty boxes. The
+   * dirty boxes are the old and new painted bounds of every changed Shape and the old and new
+   * overlay. Camera changes and resizes repaint everything.
+   */
+  private planPaint(camera: CameraState, dirty: Box[]): Paint {
+    if (this.needsFullPaint || !sameCamera(camera, this.paintedCamera)) return FULL
+    if (dirty.length === 0) return SKIP
+
+    const canvasWidth = this.canvas.clientWidth
+    const canvasHeight = this.canvas.clientHeight
+    const screen = boardBoxToScreen(camera, unionBoxes(dirty))
+    const clip = intersectViewport(inflate(screen, REPAINT_PADDING_PX), canvasWidth, canvasHeight)
+    if (!clip) return SKIP
+    if (clip.width * clip.height > FULL_REPAINT_SHARE * canvasWidth * canvasHeight) return FULL
+    return { kind: 'region', clip }
+  }
+
+  private recordPaint(started: number, full: boolean, shapesDrawn: number): void {
+    const ms = performance.now() - started
+    const stats = this.stats
+    this.stats = {
+      paints: stats.paints + 1,
+      fullPaints: stats.fullPaints + (full ? 1 : 0),
+      totalMs: stats.totalMs + ms,
+      maxMs: Math.max(stats.maxMs, ms),
+      lastMs: ms,
+      lastFull: full,
+      lastShapesDrawn: shapesDrawn,
+    }
+  }
+
+  /** Canvas-relative CSS pixels of a pointer or wheel event. */
+  private pointAt(event: MouseEvent): Point {
     const rect = this.canvas.getBoundingClientRect()
-    // Only pen reports real pressure. Mouse and touch use a constant, and the stroke code simulates pressure.
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top }
+  }
+
+  /**
+   * A pointer sample for tools: the position in Board coordinates, with pen pressure. Only a pen
+   * reports real pressure; mouse and touch use a constant, and the stroke code simulates it.
+   */
+  private sampleOf(event: PointerEvent): PointerSample {
+    const board = screenToBoard(this.camera.state, this.pointAt(event))
     const pressure = event.pointerType === 'pen' ? event.pressure : MOUSE_PRESSURE
-    return { x: event.clientX - rect.left, y: event.clientY - rect.top, pressure }
+    return { x: board.x, y: board.y, pressure }
   }
 
   private context(): ToolContext {
-    return { board: this.board, selection: this.selection, newShapeStyle: this.newShapeStyle }
+    return {
+      board: this.board,
+      selection: this.selection,
+      newShapeStyle: this.newShapeStyle,
+      unitsPerPixel: this.camera.unitsPerPixel,
+    }
   }
 
   private readonly onPointerDown = (event: PointerEvent): void => {
-    if (event.button !== 0) return
+    if (this.pointers.has(event.pointerId)) return
+    if (event.button !== 0 && event.button !== 1) return
+    const point = this.pointAt(event)
+    this.pointers.set(event.pointerId, point)
     this.canvas.setPointerCapture(event.pointerId)
+
+    if (this.pointers.size >= 2) {
+      this.beginPinch()
+      return
+    }
+    if (this.mode.kind !== 'idle') return
+    if (event.button === 1 || this.spaceHeld) {
+      this.mode = { kind: 'pan', pointerId: event.pointerId }
+      this.canvas.style.cursor = 'grabbing'
+      return
+    }
     const modifiers: Modifiers = { shift: event.shiftKey }
+    this.mode = { kind: 'tool', pointerId: event.pointerId }
     this.gesture = this.activeTool.start(this.context(), this.sampleOf(event), modifiers)
     this.scheduleDraw()
   }
 
   private readonly onPointerMove = (event: PointerEvent): void => {
-    if (!this.canvas.hasPointerCapture(event.pointerId)) return
-    const gesture = this.gesture
-    if (gesture) {
+    const previous = this.pointers.get(event.pointerId)
+    if (!previous) return
+    const point = this.pointAt(event)
+    this.pointers.set(event.pointerId, point)
+    const mode = this.mode
+    if (mode.kind === 'pinch') {
+      if (this.pointers.size >= 2) this.updatePinch()
+    } else if (mode.kind === 'pan') {
+      if (mode.pointerId !== event.pointerId) return
+      this.camera.panBy(point.x - previous.x, point.y - previous.y)
+      this.scheduleDraw()
+    } else if (mode.kind === 'tool') {
+      if (mode.pointerId !== event.pointerId) return
       // Coalesced events are the intermediate samples the browser merged into this move.
       const samples = event.getCoalescedEvents?.() ?? []
-      if (samples.length > 0) for (const sample of samples) gesture.move(this.sampleOf(sample))
-      else gesture.move(this.sampleOf(event))
+      if (this.gesture) {
+        if (samples.length > 0) for (const sample of samples) this.gesture.move(this.sampleOf(sample))
+        else this.gesture.move(this.sampleOf(event))
+      }
+      this.scheduleDraw()
     }
-    this.scheduleDraw()
   }
 
   private readonly onPointerUp = (event: PointerEvent): void => {
-    if (!this.canvas.hasPointerCapture(event.pointerId)) return
-    this.canvas.releasePointerCapture(event.pointerId)
-    const gesture = this.gesture
-    this.gesture = null
-    gesture?.release(this.sampleOf(event))
-    this.scheduleDraw()
-    this.publish()
+    this.endPointer(event, false)
   }
 
   private readonly onPointerCancel = (event: PointerEvent): void => {
-    if (this.canvas.hasPointerCapture(event.pointerId)) {
-      this.canvas.releasePointerCapture(event.pointerId)
+    this.endPointer(event, true)
+  }
+
+  private endPointer(event: PointerEvent, cancelled: boolean): void {
+    if (!this.pointers.has(event.pointerId)) return
+    this.pointers.delete(event.pointerId)
+    if (this.canvas.hasPointerCapture(event.pointerId)) this.canvas.releasePointerCapture(event.pointerId)
+
+    const mode = this.mode
+    if (mode.kind === 'tool' && mode.pointerId === event.pointerId) {
+      const gesture = this.gesture
+      this.gesture = null
+      this.mode = { kind: 'idle' }
+      if (cancelled) gesture?.cancel()
+      else gesture?.release(this.sampleOf(event))
+      this.scheduleDraw()
+      this.publish()
+    } else if (mode.kind === 'pan' && mode.pointerId === event.pointerId) {
+      this.mode = { kind: 'idle' }
+      this.updateCursor()
     }
-    this.gesture?.cancel()
-    this.gesture = null
+    // A pinch lasts until every pointer has lifted, so the remaining finger draws nothing.
+    if (this.pointers.size === 0) {
+      this.mode = { kind: 'idle' }
+      this.updateCursor()
+    }
+  }
+
+  /** Two pointers down: cancel a tool gesture without a Commit and pinch from here on. */
+  private beginPinch(): void {
+    if (this.mode.kind === 'tool') {
+      this.gesture?.cancel()
+      this.gesture = null
+      this.scheduleDraw()
+    }
+    const [first, second] = [...this.pointers.values()]
+    const startDistance = distance(first, second)
+    this.mode = {
+      kind: 'pinch',
+      startZoom: this.camera.state.zoom,
+      startDistance,
+      anchor: screenToBoard(this.camera.state, midpoint(first, second)),
+    }
+  }
+
+  private updatePinch(): void {
+    const mode = this.mode
+    if (mode.kind !== 'pinch') return
+    const [first, second] = [...this.pointers.values()]
+    const mid = midpoint(first, second)
+    const ratio = mode.startDistance > 0 ? distance(first, second) / mode.startDistance : 1
+    const zoom = clampZoom(mode.startZoom * ratio)
+    this.camera.set({ x: mode.anchor.x - mid.x / zoom, y: mode.anchor.y - mid.y / zoom, zoom })
     this.scheduleDraw()
   }
-}
 
-/** Pressure reported for mouse and touch, which have none. */
-const MOUSE_PRESSURE = 0.5
+  /**
+   * Wheel: Ctrl (or a trackpad pinch) zooms about the cursor; a plain wheel pans. This keeps the
+   * page from scrolling underneath the Board.
+   */
+  private readonly onWheel = (event: WheelEvent): void => {
+    event.preventDefault()
+    const scale = wheelUnitsToPixels(event.deltaMode, this.canvas.clientHeight)
+    if (event.ctrlKey) {
+      const zoom = this.camera.state.zoom * Math.exp(-event.deltaY * scale * WHEEL_ZOOM_RATE)
+      this.camera.zoomAt(this.pointAt(event), zoom)
+    } else {
+      this.camera.panBy(-event.deltaX * scale, -event.deltaY * scale)
+    }
+    this.scheduleDraw()
+  }
+
+  private readonly onKeyDown = (event: KeyboardEvent): void => {
+    if (event.code !== 'Space' || isTyping(event.target)) return
+    event.preventDefault()
+    if (event.repeat) return
+    this.spaceHeld = true
+    this.updateCursor()
+  }
+
+  private readonly onKeyUp = (event: KeyboardEvent): void => {
+    if (event.code !== 'Space') return
+    this.spaceHeld = false
+    this.updateCursor()
+  }
+
+  private readonly onBlur = (): void => {
+    this.spaceHeld = false
+    this.updateCursor()
+  }
+
+  private updateCursor(): void {
+    if (this.mode.kind === 'pan') this.canvas.style.cursor = 'grabbing'
+    else this.canvas.style.cursor = this.spaceHeld ? 'grab' : ''
+  }
+}
 
 function styleOf(shape: Shape): Style {
   return { strokeColor: shape.strokeColor, fillColor: shape.fillColor, strokeWidth: shape.strokeWidth }
@@ -261,4 +565,80 @@ function withEnds(shape: ArrowShape, start: Point, end: Point): ArrowShape {
     start: { x: start.x, y: start.y, attached: false },
     end: { x: end.x, y: end.y, attached: false },
   }
+}
+
+/** IDs whose painted box a gesture's overlay can change: moved or previewed Shapes. */
+function overlayIdsOf(overlay: Overlay): Set<string> {
+  const ids = new Set(overlay.geometry.keys())
+  if (overlay.arrowPreview?.id) ids.add(overlay.arrowPreview.id)
+  return ids
+}
+
+/** Extra room, in Board units, around an arrow draft so its arrowhead is repainted. */
+const ARROW_DRAFT_SLACK = arrowHeadSize(DEFAULT_STYLE.strokeWidth) + DEFAULT_STYLE.strokeWidth
+
+/** The union of everything the overlay paints: selection outline and handles, gesture outline. */
+function overlayRegion(scene: Scene, selected: readonly Shape[]): Box | null {
+  const parts: Box[] = []
+  if (scene.selectionBounds) parts.push(scene.selectionBounds)
+  if (scene.outline) parts.push(scene.outline)
+  for (const shape of selected) parts.push(paintedBounds(shape))
+  if (scene.stroke) {
+    const bounds = draftBounds(scene.stroke)
+    if (bounds) parts.push(bounds)
+  }
+  if (scene.highlightId) {
+    const target = scene.shapes.find((shape) => shape.id === scene.highlightId)
+    if (target) parts.push(paintedBounds(target))
+  }
+  if (scene.arrowDraft) {
+    parts.push(inflate(boxOfPoints([scene.arrowDraft.start, scene.arrowDraft.end]), ARROW_DRAFT_SLACK))
+  }
+  return parts.length > 0 ? unionBoxes(parts) : null
+}
+
+function sameBox(a: Box, b: Box): boolean {
+  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
+}
+
+function sameOptionalBox(a: Box | null, b: Box | null): boolean {
+  if (a === null || b === null) return a === b
+  return sameBox(a, b)
+}
+
+/** The part of a screen rectangle inside the canvas, or null when there is none. */
+function intersectViewport(box: Box, width: number, height: number): Box | null {
+  const left = Math.max(0, box.x)
+  const top = Math.max(0, box.y)
+  const right = Math.min(width, box.x + box.width)
+  const bottom = Math.min(height, box.y + box.height)
+  if (right <= left || bottom <= top) return null
+  return { x: left, y: top, width: right - left, height: bottom - top }
+}
+
+function distance(a: Point, b: Point): number {
+  return Math.hypot(b.x - a.x, b.y - a.y)
+}
+
+function midpoint(a: Point, b: Point): Point {
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+}
+
+function wheelUnitsToPixels(deltaMode: number, pageHeight: number): number {
+  if (deltaMode === 1) return WHEEL_LINE_PX
+  if (deltaMode === 2) return pageHeight
+  return 1
+}
+
+function preventMiddleButtonScroll(event: MouseEvent): void {
+  if (event.button === 1) event.preventDefault()
+}
+
+function isTyping(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
+}
+
+function emptyStats(): RedrawStats {
+  return { paints: 0, fullPaints: 0, totalMs: 0, maxMs: 0, lastMs: 0, lastFull: false, lastShapesDrawn: 0 }
 }

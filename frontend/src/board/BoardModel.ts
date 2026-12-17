@@ -86,6 +86,8 @@ export class BoardModel {
   private readonly enforcer: object = {}
   private readonly undoManager: Y.UndoManager
   private readonly listeners = new Set<ShapeChangeListener>()
+  /** Stacking order of all valid Shapes. Rebuilt lazily after any change to the Shapes map. */
+  private ordered: readonly Shape[] | null = null
 
   constructor(doc: Y.Doc = new Y.Doc()) {
     this.doc = doc
@@ -97,7 +99,10 @@ export class BoardModel {
       // Every Commit is its own undo step, so no time-based merging.
       captureTimeout: 0,
     })
-    this.shapes.observeDeep((events) => this.notify(changedIdsOf(this.shapes, events)))
+    this.shapes.observeDeep((events) => {
+      this.ordered = null
+      this.notify(this.withBoundArrows(changedIdsOf(this.shapes, events)))
+    })
     doc.on('afterTransaction', this.enforceDeletes)
   }
 
@@ -106,24 +111,39 @@ export class BoardModel {
    * A freehand stroke needs at least one finite point; its points are rounded here.
    */
   createShape(input: ShapeInput): string {
-    const layout = layoutOf(input)
-    const id = crypto.randomUUID()
-    const order = generateKeyBetween(this.topOrder(), null)
-    this.commit(() => {
-      const entry = new Y.Map<unknown>()
-      this.shapes.set(id, entry)
-      entry.set('kind', input.kind)
-      entry.set('x', layout.box.x)
-      entry.set('y', layout.box.y)
-      entry.set('width', layout.box.width)
-      entry.set('height', layout.box.height)
-      entry.set('strokeColor', input.strokeColor ?? DEFAULT_STYLE.strokeColor)
-      entry.set('fillColor', input.fillColor ?? DEFAULT_STYLE.fillColor)
-      entry.set('strokeWidth', input.strokeWidth ?? DEFAULT_STYLE.strokeWidth)
-      entry.set('order', order)
-      if (layout.points) entry.set('points', layout.points)
+    return this.createShapes([input])[0]
+  }
+
+  /**
+   * Create several Shapes on top of the stack, in the given order, as one Commit. Returns their IDs.
+   * Creating many Shapes this way costs one transaction instead of one per Shape. Every input is
+   * checked before anything is written, so an invalid input creates nothing.
+   */
+  createShapes(inputs: readonly ShapeInput[]): string[] {
+    if (inputs.length === 0) return []
+    const layouts = inputs.map((input) => layoutOf(input))
+    let order = this.topOrder()
+    const entries = inputs.map((input, i) => {
+      order = generateKeyBetween(order, null)
+      return { id: crypto.randomUUID(), input, layout: layouts[i], order }
     })
-    return id
+    this.commit(() => {
+      for (const { id, input, layout, order: shapeOrder } of entries) {
+        const entry = new Y.Map<unknown>()
+        this.shapes.set(id, entry)
+        entry.set('kind', input.kind)
+        entry.set('x', layout.box.x)
+        entry.set('y', layout.box.y)
+        entry.set('width', layout.box.width)
+        entry.set('height', layout.box.height)
+        entry.set('strokeColor', input.strokeColor ?? DEFAULT_STYLE.strokeColor)
+        entry.set('fillColor', input.fillColor ?? DEFAULT_STYLE.fillColor)
+        entry.set('strokeWidth', input.strokeWidth ?? DEFAULT_STYLE.strokeWidth)
+        entry.set('order', shapeOrder)
+        if (layout.points) entry.set('points', layout.points)
+      }
+    })
+    return entries.map((entry) => entry.id)
   }
 
   /**
@@ -210,11 +230,12 @@ export class BoardModel {
 
   /**
    * Shapes under the point, topmost first. Rectangles and ellipses are hit inside their outline
-   * (plus a small tolerance); a freehand stroke is hit near its line.
+   * (plus `tolerance` Board units); a freehand stroke is hit near its line. The tolerance defaults
+   * to a few Board units; callers at other zoom levels pass their own.
    */
-  shapesAtPoint(point: Point): Shape[] {
+  shapesAtPoint(point: Point, tolerance = HIT_TOLERANCE): Shape[] {
     return this.getShapes()
-      .filter((shape) => isHit(shape, point))
+      .filter((shape) => isHit(shape, point, tolerance))
       .reverse()
   }
 
@@ -239,14 +260,20 @@ export class BoardModel {
     return this.undoManager.canRedo()
   }
 
-  /** All valid Shapes in stacking order (by order key, then ID). Malformed entries are skipped. */
+  /**
+   * All valid Shapes in stacking order (by order key, then ID). Malformed entries are skipped.
+   * The sorted list is cached and rebuilt after the next change to the Shapes, local or remote.
+   */
   getShapes(): readonly Shape[] {
-    const result: Shape[] = []
-    this.shapes.forEach((value, id) => {
-      const shape = value instanceof Y.Map ? this.readAny(id, value) : undefined
-      if (shape) result.push(shape)
-    })
-    return result.sort(compareShapes)
+    if (this.ordered === null) {
+      const result: Shape[] = []
+      this.shapes.forEach((value, id) => {
+        const shape = value instanceof Y.Map ? this.readAny(id, value) : undefined
+        if (shape) result.push(shape)
+      })
+      this.ordered = result.sort(compareShapes)
+    }
+    return this.ordered
   }
 
   getShape(id: string): Shape | undefined {
@@ -460,6 +487,23 @@ export class BoardModel {
     })
   }
 
+  /**
+   * An arrow's drawn ends depend on its targets, so an arrow with a bound end on a changed Shape
+   * counts as changed too (its painted region moves with the target).
+   */
+  private withBoundArrows(changedIds: Set<string>): Set<string> {
+    if (changedIds.size === 0) return changedIds
+    this.shapes.forEach((value, id) => {
+      if (!(value instanceof Y.Map) || value.get('kind') !== 'arrow') return
+      const raw = readStoredArrow(id, value)
+      if (!raw) return
+      if ([raw.start, raw.end].some((end) => end.type === 'bound' && changedIds.has(end.shapeId))) {
+        changedIds.add(id)
+      }
+    })
+    return changedIds
+  }
+
   private notify(changedIds: Set<string>): void {
     if (changedIds.size === 0) return
     for (const listener of this.listeners) listener(changedIds)
@@ -513,14 +557,14 @@ function layoutOf(input: ShapeInput): { box: Box; points?: FreehandPoint[] } {
   return normalized
 }
 
-function isHit(shape: Shape, point: Point): boolean {
+function isHit(shape: Shape, point: Point, tolerance: number): boolean {
   if (shape.kind === 'arrow') {
-    return distanceToSegment(point, shape.start, shape.end) <= shape.strokeWidth / 2 + HIT_TOLERANCE
+    return distanceToSegment(point, shape.start, shape.end) <= shape.strokeWidth / 2 + tolerance
   }
   if (shape.kind === 'freehand') {
-    return distanceToPolyline(point, freehandBoardPoints(shape)) <= strokeSize(shape.strokeWidth) / 2 + HIT_TOLERANCE
+    return distanceToPolyline(point, freehandBoardPoints(shape)) <= strokeSize(shape.strokeWidth) / 2 + tolerance
   }
-  return shapeContainsPoint(shape, point, HIT_TOLERANCE)
+  return shapeContainsPoint(shape, point, tolerance)
 }
 
 /** Sets an arrow's stored box to the bounding box of its stored end positions. */

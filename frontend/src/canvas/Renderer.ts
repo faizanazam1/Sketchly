@@ -1,7 +1,9 @@
 import { DEFAULT_STYLE } from '../board/BoardModel'
-import { freehandBoardPoints } from '../board/freehand'
+import { freehandBoardPoints, strokeSize } from '../board/freehand'
+import { boxesOverlap, inflate } from '../board/geometry'
 import type { ArrowShape, Box, FreehandPoint, FreehandShape, Point, Shape } from '../board/types'
 import type { StrokeDraft } from '../tools/types'
+import { type CameraState, screenBoxToBoard } from './Camera'
 import { HANDLE_SIZE, handlePoints } from './handles'
 import { strokePath } from './strokes'
 
@@ -21,13 +23,72 @@ export interface Scene {
   readonly arrowDraft?: { readonly start: Point; readonly end: Point } | null
 }
 
-const SELECTION_COLOR = '#4a7bd0'
-const SELECTION_PADDING = 3
-const HIGHLIGHT_PADDING = 6
+/** Where the scene is painted: the camera, and the screen rectangle (CSS pixels) to repaint. */
+export interface PaintView {
+  readonly camera: CameraState
+  /** Null repaints the whole canvas. Otherwise only this rectangle is cleared and repainted. */
+  readonly clip: Box | null
+}
 
-/** Draws Shapes, the selection and an optional dashed outline on a Canvas 2D context. */
+const SELECTION_COLOR = '#4a7bd0'
+/** Gap between a selected Shape and its outline, in CSS pixels. */
+const SELECTION_PADDING = 3
+/** Gap between a highlighted attach target and its outline, in CSS pixels. */
+const HIGHLIGHT_PADDING = 6
+/**
+ * Extra CSS pixels added when choosing which Shapes to draw, so that anti-aliasing that spills
+ * a little past a Shape's painted bounds is still drawn inside a repaint rectangle.
+ */
+const CULL_SLACK_PX = 2
+
+/**
+ * The box a Shape paints into, in Board units. Used for culling and for change detection.
+ * Rectangles and ellipses are stroked on their outline, so they reach half a stroke width past
+ * their box. A freehand stroke's outline reaches up to a full stroke size past its points, so
+ * it is padded by that (its box is the extent of its points).
+ */
+export function paintedBounds(shape: Shape): Box {
+  if (shape.kind === 'freehand') return inflate(shape, strokeSize(shape.strokeWidth))
+  if (shape.kind === 'arrow') return inflate(shape, arrowHeadSize(shape.strokeWidth) + shape.strokeWidth / 2)
+  const half = shape.strokeWidth / 2
+  return {
+    x: shape.x - half,
+    y: shape.y - half,
+    width: shape.width + shape.strokeWidth,
+    height: shape.height + shape.strokeWidth,
+  }
+}
+
+/** Length of an arrowhead along the line, in Board units. The head scales with the arrow's stroke width. */
+export function arrowHeadSize(strokeWidth: number): number {
+  return 8 + strokeWidth * 2
+}
+
+/** The painted bounds of a stroke still being drawn, from its points in Board coordinates. */
+export function draftBounds(stroke: StrokeDraft): Box | null {
+  const points = stroke.points
+  if (points.length === 0) return null
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const [x, y] of points) {
+    minX = Math.min(minX, x)
+    minY = Math.min(minY, y)
+    maxX = Math.max(maxX, x)
+    maxY = Math.max(maxY, y)
+  }
+  return inflate({ x: minX, y: minY, width: maxX - minX, height: maxY - minY }, strokeSize(stroke.strokeWidth))
+}
+
+/**
+ * Draws Shapes, the selection and an optional dashed outline on a Canvas 2D context.
+ * Shapes are drawn in Board coordinates under a camera transform. Overlays are sized in CSS
+ * pixels: their line widths, paddings and handles are divided by the zoom.
+ */
 export class Renderer {
   private readonly context: CanvasRenderingContext2D
+  private ratio = 1
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const context = canvas.getContext('2d')
@@ -37,47 +98,82 @@ export class Renderer {
 
   /** Size the backing store to the element's CSS size, scaled for the device pixel ratio. */
   resize(): void {
-    const ratio = window.devicePixelRatio || 1
-    const width = this.canvas.clientWidth
-    const height = this.canvas.clientHeight
-    this.canvas.width = Math.round(width * ratio)
-    this.canvas.height = Math.round(height * ratio)
-    this.context.setTransform(ratio, 0, 0, ratio, 0, 0)
+    this.ratio = window.devicePixelRatio || 1
+    this.canvas.width = Math.round(this.canvas.clientWidth * this.ratio)
+    this.canvas.height = Math.round(this.canvas.clientHeight * this.ratio)
   }
 
-  draw(scene: Scene): void {
+  /**
+   * Paint the scene. Only the clip rectangle is cleared and repainted, and only Shapes that
+   * intersect it are drawn. Returns the number of Shapes drawn.
+   */
+  draw(scene: Scene, view: PaintView): number {
     const ctx = this.context
-    ctx.clearRect(0, 0, this.canvas.clientWidth, this.canvas.clientHeight)
+    const { camera, clip } = view
+    const zoom = camera.zoom
+    const ratio = this.ratio
+    const viewport = { x: 0, y: 0, width: this.canvas.clientWidth, height: this.canvas.clientHeight }
+    const area = clip ? snapToDevicePixels(clip, ratio) : viewport
+
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(area.x, area.y, area.width, area.height)
+    ctx.clip()
+    ctx.clearRect(area.x, area.y, area.width, area.height)
+    ctx.setTransform(ratio * zoom, 0, 0, ratio * zoom, -camera.x * zoom * ratio, -camera.y * zoom * ratio)
+
+    const unit = 1 / zoom
+    const region = inflate(screenBoxToBoard(camera, area), CULL_SLACK_PX * unit)
+    let drawn = 0
     for (const shape of scene.shapes) {
-      switch (shape.kind) {
-        case 'rectangle':
-          this.drawRectangle(shape)
-          break
-        case 'ellipse':
-          this.drawEllipse(shape)
-          break
-        case 'freehand':
-          this.drawFreehand(shape)
-          break
-        case 'arrow':
-          this.drawArrow(shape.start, shape.end, shape.strokeColor, shape.strokeWidth)
-          break
+      if (!boxesOverlap(paintedBounds(shape), region)) continue
+      drawn += 1
+      this.drawShape(shape)
+    }
+    if (scene.stroke) {
+      const bounds = draftBounds(scene.stroke)
+      if (bounds && boxesOverlap(bounds, region)) {
+        this.fillStroke(scene.stroke.points, scene.stroke.strokeColor, scene.stroke.strokeWidth, false)
       }
     }
-    if (scene.stroke) this.fillStroke(scene.stroke.points, scene.stroke.strokeColor, scene.stroke.strokeWidth, false)
     for (const shape of scene.shapes) {
-      if (scene.selectedIds.has(shape.id)) this.drawSelectedOutline(shape)
-      if (shape.kind === 'arrow' && scene.selectedIds.has(shape.id)) this.drawArrowEndHandles(shape)
+      if (scene.selectedIds.has(shape.id) && boxesOverlap(paintedBounds(shape), region)) {
+        this.drawSelectedOutline(shape, unit)
+      }
+      if (shape.kind === 'arrow' && scene.selectedIds.has(shape.id)) this.drawArrowEndHandles(shape, unit)
     }
-    if (scene.selectionBounds) this.drawHandles(scene.selectionBounds)
+    if (scene.selectionBounds && boxesOverlap(scene.selectionBounds, region)) {
+      this.drawHandles(scene.selectionBounds, unit)
+    }
     if (scene.highlightId) {
       const target = scene.shapes.find((shape) => shape.id === scene.highlightId)
-      if (target) this.drawHighlight(target)
+      if (target) this.drawHighlight(target, unit)
     }
     if (scene.arrowDraft) {
       this.drawArrow(scene.arrowDraft.start, scene.arrowDraft.end, DEFAULT_STYLE.strokeColor, DEFAULT_STYLE.strokeWidth)
     }
-    if (scene.outline) this.drawDashed(scene.outline)
+    if (scene.outline && boxesOverlap(scene.outline, region)) this.drawDashed(scene.outline, unit)
+    ctx.restore()
+    return drawn
+  }
+
+  /** One Shape in its kind's drawing. Add a kind by adding a case here and a draw method. */
+  private drawShape(shape: Shape): void {
+    switch (shape.kind) {
+      case 'rectangle':
+        this.drawRectangle(shape)
+        break
+      case 'ellipse':
+        this.drawEllipse(shape)
+        break
+      case 'freehand':
+        this.drawFreehand(shape)
+        break
+      case 'arrow':
+        this.drawArrow(shape.start, shape.end, shape.strokeColor, shape.strokeWidth)
+        break
+    }
   }
 
   /** A straight line from start to end with an arrowhead at end. Its ends are the drawn points. */
@@ -92,7 +188,7 @@ export class Renderer {
     ctx.lineTo(end.x, end.y)
     ctx.stroke()
     const angle = Math.atan2(end.y - start.y, end.x - start.x)
-    const size = 8 + strokeWidth * 2
+    const size = arrowHeadSize(strokeWidth)
     const spread = Math.PI / 6
     ctx.beginPath()
     ctx.moveTo(end.x, end.y)
@@ -104,15 +200,15 @@ export class Renderer {
   }
 
   /** Round handles at both ends of a selected arrow. */
-  private drawArrowEndHandles(shape: ArrowShape): void {
+  private drawArrowEndHandles(shape: ArrowShape, unit: number): void {
     const ctx = this.context
     ctx.save()
     ctx.strokeStyle = SELECTION_COLOR
     ctx.fillStyle = '#ffffff'
-    ctx.lineWidth = 1
+    ctx.lineWidth = unit
     for (const end of [shape.start, shape.end]) {
       ctx.beginPath()
-      ctx.arc(end.x, end.y, HANDLE_SIZE / 2, 0, Math.PI * 2)
+      ctx.arc(end.x, end.y, (HANDLE_SIZE / 2) * unit, 0, Math.PI * 2)
       ctx.fill()
       ctx.stroke()
     }
@@ -120,17 +216,13 @@ export class Renderer {
   }
 
   /** A highlight around a Shape that an arrow end would attach to. */
-  private drawHighlight(shape: Shape): void {
+  private drawHighlight(shape: Shape, unit: number): void {
     const ctx = this.context
+    const pad = HIGHLIGHT_PADDING * unit
     ctx.save()
     ctx.strokeStyle = SELECTION_COLOR
-    ctx.lineWidth = 2
-    ctx.strokeRect(
-      shape.x - HIGHLIGHT_PADDING,
-      shape.y - HIGHLIGHT_PADDING,
-      shape.width + HIGHLIGHT_PADDING * 2,
-      shape.height + HIGHLIGHT_PADDING * 2,
-    )
+    ctx.lineWidth = 2 * unit
+    ctx.strokeRect(shape.x - pad, shape.y - pad, shape.width + pad * 2, shape.height + pad * 2)
     ctx.restore()
   }
 
@@ -179,42 +271,48 @@ export class Renderer {
     ctx.stroke()
   }
 
-  private drawSelectedOutline(shape: Shape): void {
+  private drawSelectedOutline(shape: Shape, unit: number): void {
     const ctx = this.context
+    const pad = SELECTION_PADDING * unit
     ctx.save()
     ctx.strokeStyle = SELECTION_COLOR
-    ctx.lineWidth = 1
-    ctx.strokeRect(
-      shape.x - SELECTION_PADDING,
-      shape.y - SELECTION_PADDING,
-      shape.width + SELECTION_PADDING * 2,
-      shape.height + SELECTION_PADDING * 2,
-    )
+    ctx.lineWidth = unit
+    ctx.strokeRect(shape.x - pad, shape.y - pad, shape.width + pad * 2, shape.height + pad * 2)
     ctx.restore()
   }
 
-  private drawHandles(bounds: Box): void {
+  private drawHandles(bounds: Box, unit: number): void {
     const ctx = this.context
     ctx.save()
     ctx.strokeStyle = SELECTION_COLOR
-    ctx.lineWidth = 1
+    ctx.lineWidth = unit
     ctx.strokeRect(bounds.x, bounds.y, bounds.width, bounds.height)
     ctx.fillStyle = '#ffffff'
-    const half = HANDLE_SIZE / 2
+    const size = HANDLE_SIZE * unit
+    const half = size / 2
     for (const point of Object.values(handlePoints(bounds))) {
-      ctx.fillRect(point.x - half, point.y - half, HANDLE_SIZE, HANDLE_SIZE)
-      ctx.strokeRect(point.x - half, point.y - half, HANDLE_SIZE, HANDLE_SIZE)
+      ctx.fillRect(point.x - half, point.y - half, size, size)
+      ctx.strokeRect(point.x - half, point.y - half, size, size)
     }
     ctx.restore()
   }
 
-  private drawDashed(box: Box): void {
+  private drawDashed(box: Box, unit: number): void {
     const ctx = this.context
     ctx.save()
-    ctx.setLineDash([6, 4])
+    ctx.setLineDash([6 * unit, 4 * unit])
     ctx.strokeStyle = SELECTION_COLOR
-    ctx.lineWidth = 1
+    ctx.lineWidth = unit
     ctx.strokeRect(box.x, box.y, box.width, box.height)
     ctx.restore()
   }
+}
+
+/** Round a CSS-pixel rectangle outward to whole device pixels, so its edges are not anti-aliased. */
+export function snapToDevicePixels(box: Box, ratio: number): Box {
+  const left = Math.floor(box.x * ratio) / ratio
+  const top = Math.floor(box.y * ratio) / ratio
+  const right = Math.ceil((box.x + box.width) * ratio) / ratio
+  const bottom = Math.ceil((box.y + box.height) * ratio) / ratio
+  return { x: left, y: top, width: right - left, height: bottom - top }
 }

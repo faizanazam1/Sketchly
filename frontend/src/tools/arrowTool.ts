@@ -29,7 +29,7 @@ class ArrowGesture implements Gesture {
   release(point: PointerSample): void {
     this.current = point
     if (Math.hypot(point.x - this.origin.x, point.y - this.origin.y) < MIN_LENGTH) return
-    this.context.board.createArrow({ start: this.start, end: endAt(this.context.board, point), ...this.context.newShapeStyle })
+    this.context.board.createArrow({ start: this.start, end: endAt(this.context.board, point, this.context.unitsPerPixel), ...this.context.newShapeStyle })
   }
 
   cancel(): void {
@@ -38,11 +38,11 @@ class ArrowGesture implements Gesture {
 
   get overlay(): Overlay {
     const board = this.context.board
-    const drawn = resolveArrowEnds(this.start, endAt(board, this.current), targetLookup(board))
+    const drawn = resolveArrowEnds(this.start, endAt(board, this.current, this.context.unitsPerPixel), targetLookup(board))
     return {
       geometry: new Map(),
       outline: null,
-      highlightId: attachTargetAt(board, this.current)?.id,
+      highlightId: attachTargetAt(board, this.current, this.context.unitsPerPixel)?.id,
       arrowPreview: { id: null, start: drawn.start, end: drawn.end },
     }
   }
@@ -54,5 +54,5 @@ export const arrowTool: ToolDefinition<'arrow'> = {
   label: 'Arrow',
   shortcut: 'a',
   showsSelection: false,
-  start: (context, point) => new ArrowGesture(context, point, endAt(context.board, point)),
+  start: (context, point) => new ArrowGesture(context, point, endAt(context.board, point, context.unitsPerPixel)),
 }

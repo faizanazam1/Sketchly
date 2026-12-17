@@ -1,7 +1,8 @@
 import { freehandBoardPoints } from '../board/freehand'
-import type { Box, FreehandPoint, FreehandShape, Shape } from '../board/types'
+import type { Box, FreehandPoint, FreehandShape, Shape, StickyShape, TextShape } from '../board/types'
 import type { StrokeDraft } from '../tools/types'
 import { HANDLE_SIZE, handlePoints } from './handles'
+import { lineHeightOf, TEXT_PADDING, wrapText } from './textLayout'
 import { strokePath } from './strokes'
 
 /** Everything the renderer draws for one frame. The renderer holds no state of its own. */
@@ -14,6 +15,8 @@ export interface Scene {
   readonly outline: Box | null
   /** A freehand stroke still being drawn. */
   readonly stroke?: StrokeDraft | null
+  /** The text or sticky Shape being edited in the HTML text box. Its text is not drawn here. */
+  readonly editingId?: string | null
 }
 
 const SELECTION_COLOR = '#4a7bd0'
@@ -52,6 +55,12 @@ export class Renderer {
           break
         case 'freehand':
           this.drawFreehand(shape)
+          break
+        case 'text':
+          this.drawText(shape, shape.id === scene.editingId)
+          break
+        case 'sticky':
+          this.drawSticky(shape, shape.id === scene.editingId)
           break
       }
     }
@@ -106,6 +115,37 @@ export class Renderer {
     ctx.strokeStyle = shape.strokeColor
     ctx.lineWidth = shape.strokeWidth
     ctx.stroke()
+  }
+
+  /** Text is drawn in the stroke colour, wrapped to the box width. Nothing is drawn behind it. */
+  private drawText(shape: TextShape, hidden: boolean): void {
+    if (hidden) return
+    this.drawWrappedText(shape)
+  }
+
+  /** A sticky note is a coloured square with its text on top. */
+  private drawSticky(shape: StickyShape, hidden: boolean): void {
+    const ctx = this.context
+    ctx.fillStyle = shape.stickyColor
+    ctx.fillRect(shape.x, shape.y, shape.width, shape.height)
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.15)'
+    ctx.lineWidth = 1
+    ctx.strokeRect(shape.x, shape.y, shape.width, shape.height)
+    if (!hidden) this.drawWrappedText(shape)
+  }
+
+  private drawWrappedText(shape: TextShape | StickyShape): void {
+    const ctx = this.context
+    ctx.save()
+    ctx.font = `${shape.fontSize}px sans-serif`
+    ctx.fillStyle = shape.strokeColor
+    ctx.textBaseline = 'top'
+    const lineHeight = lineHeightOf(shape.fontSize)
+    const lines = wrapText(shape.text, Math.max(0, shape.width - 2 * TEXT_PADDING), (line) => ctx.measureText(line).width)
+    lines.forEach((line, i) => {
+      ctx.fillText(line, shape.x + TEXT_PADDING, shape.y + TEXT_PADDING + i * lineHeight)
+    })
+    ctx.restore()
   }
 
   private drawSelectedOutline(shape: Shape): void {

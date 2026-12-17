@@ -33,6 +33,9 @@ export function shapeContainsPoint(shape: Shape, point: Point, tolerance = 0): b
     case 'freehand':
       // Coarse: the stroke's box. The Board model hit-tests strokes against their line.
       return boxContainsPoint(shape, point, tolerance)
+    case 'text':
+    case 'sticky':
+      return boxContainsPoint(shape, point, tolerance)
   }
 }
 

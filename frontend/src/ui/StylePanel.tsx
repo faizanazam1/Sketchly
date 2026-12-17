@@ -1,6 +1,6 @@
 import { type CSSProperties, useSyncExternalStore } from 'react'
 import type { BoardView } from '../canvas/BoardView'
-import type { Style } from '../board/types'
+import type { ShapeProps } from '../board/types'
 
 /** Fixed palettes. Each entry is a label (also used in test IDs) and the stored value. */
 export const STROKE_COLORS = [
@@ -23,6 +23,17 @@ export const FILL_COLORS = [
 
 export const STROKE_WIDTHS = [1, 2, 4, 8] as const
 
+/** Font sizes for text and sticky notes, in Board units. */
+export const FONT_SIZES = [14, 20, 28, 40] as const
+
+export const STICKY_COLORS = [
+  { name: 'yellow', value: '#ffec99' },
+  { name: 'green', value: '#b2f2bb' },
+  { name: 'blue', value: '#a5d8ff' },
+  { name: 'pink', value: '#fcc2d7' },
+  { name: 'grey', value: '#dee2e6' },
+] as const
+
 /**
  * The panel's height is always reserved, even with nothing selected. Showing it on selection
  * would move the canvas mid-gesture, and the pointer-up would then land on a different spot.
@@ -40,7 +51,7 @@ interface StylePanelProps {
 export function StylePanel({ view }: StylePanelProps) {
   const state = useSyncExternalStore(view.subscribe, view.getState)
   const current = state.selectedStyle
-  const pick = (props: Partial<Style>) => view.applyStyle(props)
+  const pick = (props: ShapeProps) => view.applyStyle(props)
 
   return (
     <div style={{ height: PANEL_HEIGHT, margin: '8px 0', overflow: 'hidden' }}>
@@ -65,7 +76,7 @@ export function StylePanel({ view }: StylePanelProps) {
               />
             ))}
           </span>
-          <span>
+          {state.selectedKind !== 'text' && state.selectedKind !== 'sticky' && <span>
             Fill{' '}
             {FILL_COLORS.map((color) => (
               <button
@@ -79,8 +90,41 @@ export function StylePanel({ view }: StylePanelProps) {
                 style={swatchStyle(color.value, current.fillColor === color.value)}
               />
             ))}
-          </span>
-          <span>
+          </span>}
+          {state.selectedFontSize !== null && (
+            <span>
+              Font{' '}
+              {FONT_SIZES.map((size) => (
+                <button
+                  key={size}
+                  type="button"
+                  data-testid={`font-size-${size}`}
+                  aria-pressed={state.selectedFontSize === size}
+                  onClick={() => pick({ fontSize: size })}
+                >
+                  {size}
+                </button>
+              ))}
+            </span>
+          )}
+          {state.selectedStickyColor !== null && (
+            <span>
+              Sticky{' '}
+              {STICKY_COLORS.map((color) => (
+                <button
+                  key={color.name}
+                  type="button"
+                  data-testid={`sticky-${color.name}`}
+                  aria-label={`Sticky ${color.name}`}
+                  aria-pressed={state.selectedStickyColor === color.value}
+                  title={`Sticky ${color.name}`}
+                  onClick={() => pick({ stickyColor: color.value })}
+                  style={swatchStyle(color.value, state.selectedStickyColor === color.value)}
+                />
+              ))}
+            </span>
+          )}
+          {state.selectedKind !== 'text' && state.selectedKind !== 'sticky' && <span>
             Width{' '}
             {STROKE_WIDTHS.map((width) => (
               <button
@@ -93,7 +137,7 @@ export function StylePanel({ view }: StylePanelProps) {
                 {width}
               </button>
             ))}
-          </span>
+          </span>}
           <span>
             Order{' '}
             <button

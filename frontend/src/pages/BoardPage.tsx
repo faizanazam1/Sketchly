@@ -75,11 +75,14 @@ function BoardCanvas({ board }: { board: BoardModel }) {
     <>
       {view && <Toolbar view={view} />}
       {view && <StylePanel view={view} />}
-      <canvas
-        ref={canvasRef}
-        data-testid="board-canvas"
-        style={{ display: 'block', width: '100%', height: '80vh', touchAction: 'none' }}
-      />
+      {/* The wrapper is the positioning context for the HTML text box over the canvas. */}
+      <div style={{ position: 'relative' }}>
+        <canvas
+          ref={canvasRef}
+          data-testid="board-canvas"
+          style={{ display: 'block', width: '100%', height: '80vh', touchAction: 'none' }}
+        />
+      </div>
     </>
   )
 }

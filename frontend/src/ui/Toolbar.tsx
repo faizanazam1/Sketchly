@@ -4,16 +4,22 @@ import { TOOLS } from '../tools/registry'
 
 interface ToolbarProps {
   readonly view: BoardView
+  /**
+   * Whether this toolbar answers the keyboard shortcuts. Defaults to true. The Conflict lab shows
+   * one toolbar per Participant and passes true only for the focused one.
+   */
+  readonly keyboard?: boolean
 }
 
 /**
  * Tool buttons, undo, redo and delete, plus the keyboard shortcuts for them. The tools come from
  * the registry, so a new tool appears here with no changes to this component.
  */
-export function Toolbar({ view }: ToolbarProps) {
+export function Toolbar({ view, keyboard = true }: ToolbarProps) {
   const state = useSyncExternalStore(view.subscribe, view.getState)
 
   useEffect(() => {
+    if (!keyboard) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (isTyping(event.target)) return
       const key = event.key.toLowerCase()
@@ -39,7 +45,7 @@ export function Toolbar({ view }: ToolbarProps) {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [view])
+  }, [view, keyboard])
 
   return (
     <div role="toolbar" aria-label="Board tools" style={{ display: 'flex', gap: 8, margin: '8px 0' }}>

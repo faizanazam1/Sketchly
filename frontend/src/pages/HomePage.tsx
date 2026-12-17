@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { createBoard } from '../api'
 import { apiBaseUrl } from '../config'
 import { fetchHealth, type HealthStatus } from '../health'
@@ -56,6 +56,9 @@ export default function HomePage() {
         Create Board
       </button>
       {error && <p role="alert">{error}</p>}
+      <p>
+        <Link to="/lab">Conflict lab</Link>: simulated Participants and a simulated network, no Board or server needed.
+      </p>
     </main>
   )
 }

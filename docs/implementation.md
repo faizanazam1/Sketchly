@@ -118,3 +118,13 @@ What exists after ticket 02, and where it departs from the text above:
 - `fingerprint()` is over encoded bytes. Copies with identical Shapes can encode differently, so compare decoded state where exact equality matters.
 - Tools live in `frontend/src/tools/`. `registry.ts` lists them, and each one is a `ToolDefinition` with `start(context, point, modifiers)` returning a gesture. Gestures commit once on release. `selectTool.ts` handles move, resize, marquee and shift-click. Selection is local (`tools/selection.ts`).
 - `frontend/src/canvas/BoardView.ts` routes pointer events and holds the selection. `frontend/src/ui/Toolbar.tsx` holds the toolbar and its keyboard shortcuts. The test hook exposes `window.__sketchly.selectedIds()`.
+
+## Implementation status (ticket 20)
+
+- Route `/lab` (`frontend/src/pages/LabPage.tsx`), linked from the home page. It never contacts the server.
+- `frontend/src/lab/LabController.ts`: pure lab logic over BoardModel and SimulatedNetwork. Tests: `frontend/src/lab/LabController.test.ts`.
+- `frontend/src/lab/randomEdit.ts`: random Commits through BoardModel's public commands.
+- `frontend/src/lab/ParticipantPanel.tsx`: one BoardView and one Toolbar per Participant. `Toolbar` takes an optional `keyboard` flag, so only the focused panel answers shortcuts.
+- Simulated time is driven from requestAnimationFrame (`tick` with the elapsed ms, clamped to 250 ms). The lab's seed fixes the network and edit randomness; Shape IDs still come from `crypto.randomUUID`.
+- e2e: `frontend/e2e/lab.spec.ts`.
+

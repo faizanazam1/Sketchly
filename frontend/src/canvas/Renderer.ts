@@ -1,12 +1,14 @@
 import { DEFAULT_STYLE } from '../board/BoardModel'
-import { freehandBoardPoints, strokeSize } from '../board/freehand'
+import { strokeSize } from '../board/freehand'
 import { boxesOverlap, inflate, unionBoxes } from '../board/geometry'
-import type { ArrowShape, Box, FreehandPoint, FreehandShape, Point, Shape, StickyShape, TextShape } from '../board/types'
+import type { ArrowShape, Box, Point, Shape } from '../board/types'
 import type { StrokeDraft } from '../tools/types'
 import { type CameraState, boardToScreen, screenBoxToBoard } from './Camera'
 import { HANDLE_SIZE, handlePoints } from './handles'
-import { lineHeightOf, TEXT_PADDING, textHeightUpperBound, wrapText } from './textLayout'
-import { strokePath } from './strokes'
+import { arrowHeadSize, paintArrow, paintShape, paintStroke } from './paint'
+import { textHeightUpperBound } from './textLayout'
+
+export { arrowHeadSize } from './paint'
 
 /** One other Participant as the renderer draws them. Cursor and selection are in Board space. */
 export interface RemoteView {
@@ -128,11 +130,6 @@ export function paintedBounds(shape: Shape): Box {
   }
 }
 
-/** Length of an arrowhead along the line, in Board units. The head scales with the arrow's stroke width. */
-export function arrowHeadSize(strokeWidth: number): number {
-  return 8 + strokeWidth * 2
-}
-
 /** The painted bounds of a stroke still being drawn, from its points in Board coordinates. */
 export function draftBounds(stroke: StrokeDraft): Box | null {
   const points = stroke.points
@@ -198,12 +195,12 @@ export class Renderer {
     for (const shape of scene.shapes) {
       if (!boxesOverlap(paintedBounds(shape), region)) continue
       drawn += 1
-      this.drawShape(shape, scene.editingId ?? null)
+      paintShape(this.context, shape, scene.editingId ?? null)
     }
     if (scene.stroke) {
       const bounds = draftBounds(scene.stroke)
       if (bounds && boxesOverlap(bounds, region)) {
-        this.fillStroke(scene.stroke.points, scene.stroke.strokeColor, scene.stroke.strokeWidth, false)
+        paintStroke(this.context, scene.stroke.points, scene.stroke.strokeColor, scene.stroke.strokeWidth, false)
       }
     }
     for (const shape of scene.shapes) {
@@ -220,7 +217,7 @@ export class Renderer {
       if (target) this.drawHighlight(target, unit)
     }
     if (scene.arrowDraft) {
-      this.drawArrow(scene.arrowDraft.start, scene.arrowDraft.end, DEFAULT_STYLE.strokeColor, DEFAULT_STYLE.strokeWidth)
+      paintArrow(this.context, scene.arrowDraft.start, scene.arrowDraft.end, DEFAULT_STYLE.strokeColor, DEFAULT_STYLE.strokeWidth)
     }
     if (scene.outline && boxesOverlap(scene.outline, region)) this.drawDashed(scene.outline, unit)
     // Remote presence last, so it sits above the local overlays. Cursors are drawn in screen space.
@@ -282,54 +279,6 @@ export class Renderer {
     ctx.restore()
   }
 
-  /** One Shape in its kind's drawing. Add a kind by adding a case here and a draw method. */
-  private drawShape(shape: Shape, editingId: string | null): void {
-    switch (shape.kind) {
-      case 'rectangle':
-        this.drawRectangle(shape)
-        break
-      case 'ellipse':
-        this.drawEllipse(shape)
-        break
-      case 'freehand':
-        this.drawFreehand(shape)
-        break
-      case 'arrow':
-        this.drawArrow(shape.start, shape.end, shape.strokeColor, shape.strokeWidth)
-        break
-      case 'text':
-        // The HTML text box shows the text while it is edited, so it is not drawn here.
-        if (shape.id !== editingId) this.drawWrappedText(shape)
-        break
-      case 'sticky':
-        this.drawSticky(shape, shape.id === editingId)
-        break
-    }
-  }
-
-  /** A straight line from start to end with an arrowhead at end. Its ends are the drawn points. */
-  private drawArrow(start: Point, end: Point, color: string, strokeWidth: number): void {
-    const ctx = this.context
-    ctx.save()
-    ctx.strokeStyle = color
-    ctx.fillStyle = color
-    ctx.lineWidth = strokeWidth
-    ctx.beginPath()
-    ctx.moveTo(start.x, start.y)
-    ctx.lineTo(end.x, end.y)
-    ctx.stroke()
-    const angle = Math.atan2(end.y - start.y, end.x - start.x)
-    const size = arrowHeadSize(strokeWidth)
-    const spread = Math.PI / 6
-    ctx.beginPath()
-    ctx.moveTo(end.x, end.y)
-    ctx.lineTo(end.x - size * Math.cos(angle - spread), end.y - size * Math.sin(angle - spread))
-    ctx.lineTo(end.x - size * Math.cos(angle + spread), end.y - size * Math.sin(angle + spread))
-    ctx.closePath()
-    ctx.fill()
-    ctx.restore()
-  }
-
   /** Round handles at both ends of a selected arrow. */
   private drawArrowEndHandles(shape: ArrowShape, unit: number): void {
     const ctx = this.context
@@ -355,77 +304,6 @@ export class Renderer {
     ctx.lineWidth = 2 * unit
     ctx.strokeRect(shape.x - pad, shape.y - pad, shape.width + pad * 2, shape.height + pad * 2)
     ctx.restore()
-  }
-
-  /** A sticky note is a coloured square with its text on top. */
-  private drawSticky(shape: StickyShape, hidden: boolean): void {
-    const ctx = this.context
-    ctx.fillStyle = shape.stickyColor
-    ctx.fillRect(shape.x, shape.y, shape.width, shape.height)
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.15)'
-    ctx.lineWidth = 1
-    ctx.strokeRect(shape.x, shape.y, shape.width, shape.height)
-    if (!hidden) this.drawWrappedText(shape)
-  }
-
-  /** Text in the stroke colour, wrapped to the box width. Board units, under the camera transform. */
-  private drawWrappedText(shape: TextShape | StickyShape): void {
-    const ctx = this.context
-    ctx.save()
-    ctx.font = `${shape.fontSize}px sans-serif`
-    ctx.fillStyle = shape.strokeColor
-    ctx.textBaseline = 'top'
-    const lineHeight = lineHeightOf(shape.fontSize)
-    const lines = wrapText(shape.text, Math.max(0, shape.width - 2 * TEXT_PADDING), (line) => ctx.measureText(line).width)
-    lines.forEach((line, i) => {
-      ctx.fillText(line, shape.x + TEXT_PADDING, shape.y + TEXT_PADDING + i * lineHeight)
-    })
-    ctx.restore()
-  }
-
-  /** A stroke is filled with its stroke colour; it has no fill of its own. */
-  private drawFreehand(shape: FreehandShape): void {
-    this.fillStroke(freehandBoardPoints(shape), shape.strokeColor, shape.strokeWidth, true)
-  }
-
-  private fillStroke(points: readonly FreehandPoint[], color: string, strokeWidth: number, complete: boolean): void {
-    const ctx = this.context
-    ctx.save()
-    ctx.fillStyle = color
-    ctx.fill(strokePath(points, strokeWidth, complete))
-    ctx.restore()
-  }
-
-  private drawRectangle(shape: Shape): void {
-    const ctx = this.context
-    if (shape.fillColor !== 'transparent') {
-      ctx.fillStyle = shape.fillColor
-      ctx.fillRect(shape.x, shape.y, shape.width, shape.height)
-    }
-    ctx.strokeStyle = shape.strokeColor
-    ctx.lineWidth = shape.strokeWidth
-    ctx.strokeRect(shape.x, shape.y, shape.width, shape.height)
-  }
-
-  private drawEllipse(shape: Shape): void {
-    const ctx = this.context
-    ctx.beginPath()
-    ctx.ellipse(
-      shape.x + shape.width / 2,
-      shape.y + shape.height / 2,
-      shape.width / 2,
-      shape.height / 2,
-      0,
-      0,
-      Math.PI * 2,
-    )
-    if (shape.fillColor !== 'transparent') {
-      ctx.fillStyle = shape.fillColor
-      ctx.fill()
-    }
-    ctx.strokeStyle = shape.strokeColor
-    ctx.lineWidth = shape.strokeWidth
-    ctx.stroke()
   }
 
   private drawSelectedOutline(shape: Shape, unit: number): void {

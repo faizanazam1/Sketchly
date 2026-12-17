@@ -9,6 +9,7 @@ import { NameDialog } from '../presence/NameDialog'
 import { PeopleList } from '../presence/PeopleList'
 import { Presence, type RemotePresence, type Role } from '../presence/Presence'
 import { loadIdentity, pickColour, saveIdentity, type Identity } from '../presence/identity'
+import { ExportMenu } from '../ui/ExportMenu'
 import { StylePanel } from '../ui/StylePanel'
 import { Toolbar } from '../ui/Toolbar'
 import ConnectionBanner from '../sync/ConnectionBanner'
@@ -166,6 +167,7 @@ function BoardCanvas({ board, awareness, role, identity, onRename }: BoardCanvas
   return (
     <>
       {view && <Toolbar view={view} />}
+      {view && <ExportMenu board={board} view={view} />}
       {view && <StylePanel view={view} />}
       <div className="board-canvas-area" style={{ position: 'relative' }}>
         <canvas

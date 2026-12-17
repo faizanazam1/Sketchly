@@ -103,9 +103,16 @@ export class BoardModel {
     return Y.encodeStateAsUpdate(this.doc)
   }
 
-  /** A short fingerprint of `encodeState()`. Equal states have equal fingerprints. */
+  /**
+   * A short fingerprint of this copy's state. Copies that have seen exactly the same
+   * Commits have equal fingerprints, however each copy received them.
+   *
+   * `encodeState()` bytes are not canonical (their layout depends on the order updates
+   * were applied), so this hashes a Yjs snapshot instead: the state vector plus the
+   * sorted delete set, which together identify the document state.
+   */
   fingerprint(): string {
-    return fingerprintBytes(this.encodeState())
+    return fingerprintBytes(Y.encodeSnapshot(Y.snapshot(this.doc)))
   }
 
   private commit(change: () => void): void {

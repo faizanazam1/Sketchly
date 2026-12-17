@@ -29,8 +29,8 @@ A Board its Owner has frozen so nobody can change it until the Owner unlocks it.
 _Avoid_: finished, archived, read-only board
 
 **Participant**:
-A person who currently has a Board open, through either kind of link.
-_Avoid_: user, collaborator, client, peer
+One open Board in one browser tab, through either an Edit or a View link. The same person with two tabs open is two Participants.
+_Avoid_: user, collaborator, client, peer, person
 
 **Editor**:
 A Participant who opened the Board through its Edit link.

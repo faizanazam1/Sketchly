@@ -1,0 +1,33 @@
+{
+  "measuredAt": "2026-12-17T23:47:48.688Z",
+  "commit": "c36b9d5",
+  "runsRequested": 10000,
+  "seed": 352244030,
+  "totalRuns": 20000,
+  "totalFailures": 0,
+  "totalWallSeconds": 9.05,
+  "properties": [
+    {
+      "property": "every copy converges and deleted Shapes stay deleted",
+      "runs": 10000,
+      "failures": 0,
+      "seed": 352244030,
+      "firstFailure": null,
+      "wallSeconds": 5.09,
+      "peerDistribution": {
+        "2": 7407,
+        "3": 849,
+        "4": 947,
+        "5": 797
+      }
+    },
+    {
+      "property": "undo touches only the undoing Participant's Commits",
+      "runs": 10000,
+      "failures": 0,
+      "seed": 352244030,
+      "firstFailure": null,
+      "wallSeconds": 3.96
+    }
+  ]
+}

@@ -7,6 +7,18 @@ DEFAULT_DATABASE_URL = "postgresql://postgres:postgres@localhost:5432/sketchly"
 DEFAULT_CORS_ORIGINS = "http://localhost:5173"
 
 
+def sqlalchemy_url(database_url: str) -> str:
+    """Return `database_url` with the psycopg 3 SQLAlchemy driver, keeping its query string.
+
+    Hosted providers hand out `postgres://` or `postgresql://` URLs (Neon adds
+    `?sslmode=require`). Only the scheme changes; the query parameters pass through.
+    """
+    for prefix in ("postgres://", "postgresql://"):
+        if database_url.startswith(prefix):
+            return "postgresql+psycopg://" + database_url[len(prefix) :]
+    return database_url
+
+
 @dataclass(frozen=True)
 class Settings:
     database_url: str

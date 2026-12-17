@@ -15,6 +15,7 @@ import pytest
 from alembic.config import Config
 
 from alembic import command
+from sketchly.config import sqlalchemy_url
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_ADMIN_URL = "postgresql://postgres:postgres@localhost:5432/postgres"
@@ -49,10 +50,7 @@ def alembic_config(database_url: str) -> Config:
     """Alembic config pointing at `database_url` (psycopg 3 driver)."""
     config = Config(str(BACKEND_DIR / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
-    sqlalchemy_url = database_url
-    if sqlalchemy_url.startswith("postgresql://"):
-        sqlalchemy_url = "postgresql+psycopg://" + sqlalchemy_url[len("postgresql://") :]
-    config.set_main_option("sqlalchemy.url", sqlalchemy_url)
+    config.set_main_option("sqlalchemy.url", sqlalchemy_url(database_url))
     return config
 
 

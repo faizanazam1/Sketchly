@@ -6,7 +6,7 @@ from logging.config import fileConfig
 from sqlalchemy import create_engine, pool
 
 from alembic import context
-from sketchly.config import DEFAULT_DATABASE_URL
+from sketchly.config import DEFAULT_DATABASE_URL, sqlalchemy_url
 
 config = context.config
 
@@ -21,9 +21,7 @@ def _sqlalchemy_url() -> str:
     url = config.get_main_option("sqlalchemy.url") or os.environ.get(
         "DATABASE_URL", DEFAULT_DATABASE_URL
     )
-    if url.startswith("postgresql://"):
-        url = "postgresql+psycopg://" + url[len("postgresql://") :]
-    return url
+    return sqlalchemy_url(url)
 
 
 def run_migrations_offline() -> None:

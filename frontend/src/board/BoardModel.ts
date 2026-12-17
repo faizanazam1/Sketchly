@@ -1,0 +1,197 @@
+import { generateKeyBetween } from 'fractional-indexing'
+import * as Y from 'yjs'
+import type { Box, RectangleShape, Shape, ShapeInput, Style } from './types'
+
+/** Called after each transaction with the IDs of the Shapes it changed (local or remote). */
+export type ShapeChangeListener = (changedIds: ReadonlySet<string>) => void
+
+const SHAPES_KEY = 'shapes'
+
+const DEFAULT_STYLE: Style = {
+  strokeColor: '#1e1e1e',
+  fillColor: 'transparent',
+  strokeWidth: 2,
+}
+
+/**
+ * The only code that reads or writes a Board's Yjs document.
+ *
+ * Every command is one transaction tagged with this model's own origin, so it is one
+ * Commit and one undo step. Undo and redo only ever touch this origin's Commits.
+ */
+export class BoardModel {
+  /** Exposed only so sync providers and the simulated network can exchange updates. */
+  readonly doc: Y.Doc
+
+  private readonly shapes: Y.Map<unknown>
+  private readonly origin: object = {}
+  private readonly undoManager: Y.UndoManager
+  private readonly listeners = new Set<ShapeChangeListener>()
+
+  constructor(doc: Y.Doc = new Y.Doc()) {
+    this.doc = doc
+    this.shapes = doc.getMap<unknown>(SHAPES_KEY)
+    this.undoManager = new Y.UndoManager(this.shapes, {
+      trackedOrigins: new Set([this.origin]),
+      // Every Commit is its own undo step, so no time-based merging.
+      captureTimeout: 0,
+    })
+    this.shapes.observeDeep((events) => this.notify(changedIdsOf(this.shapes, events)))
+  }
+
+  /** Create a Shape on top of the stack as one Commit. Returns the new Shape's ID. */
+  createShape(input: ShapeInput): string {
+    const id = crypto.randomUUID()
+    const order = generateKeyBetween(this.topOrder(), null)
+    this.commit(() => {
+      const entry = new Y.Map<unknown>()
+      this.shapes.set(id, entry)
+      entry.set('kind', input.kind)
+      entry.set('x', input.x)
+      entry.set('y', input.y)
+      entry.set('width', input.width)
+      entry.set('height', input.height)
+      entry.set('strokeColor', input.strokeColor ?? DEFAULT_STYLE.strokeColor)
+      entry.set('fillColor', input.fillColor ?? DEFAULT_STYLE.fillColor)
+      entry.set('strokeWidth', input.strokeWidth ?? DEFAULT_STYLE.strokeWidth)
+      entry.set('order', order)
+    })
+    return id
+  }
+
+  undo(): void {
+    this.undoManager.undo()
+  }
+
+  redo(): void {
+    this.undoManager.redo()
+  }
+
+  canUndo(): boolean {
+    return this.undoManager.canUndo()
+  }
+
+  canRedo(): boolean {
+    return this.undoManager.canRedo()
+  }
+
+  /** All valid Shapes in stacking order (by order key, then ID). Malformed entries are skipped. */
+  getShapes(): readonly Shape[] {
+    const result: Shape[] = []
+    this.shapes.forEach((value, id) => {
+      const shape = value instanceof Y.Map ? readShape(id, value) : undefined
+      if (shape) result.push(shape)
+    })
+    return result.sort(compareShapes)
+  }
+
+  getShape(id: string): Shape | undefined {
+    const value = this.shapes.get(id)
+    return value instanceof Y.Map ? readShape(id, value) : undefined
+  }
+
+  /** Register a listener for changes; returns the function that removes it. */
+  subscribe(listener: ShapeChangeListener): () => void {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  /** The encoded full state of this copy (Yjs update from an empty state vector). */
+  encodeState(): Uint8Array {
+    return Y.encodeStateAsUpdate(this.doc)
+  }
+
+  /** A short fingerprint of `encodeState()`. Equal states have equal fingerprints. */
+  fingerprint(): string {
+    return fingerprintBytes(this.encodeState())
+  }
+
+  private commit(change: () => void): void {
+    this.doc.transact(change, this.origin)
+  }
+
+  private topOrder(): string | null {
+    const shapes = this.getShapes()
+    return shapes.length > 0 ? shapes[shapes.length - 1].order : null
+  }
+
+  private notify(changedIds: Set<string>): void {
+    if (changedIds.size === 0) return
+    for (const listener of this.listeners) listener(changedIds)
+  }
+}
+
+/** Non-cryptographic 64-bit-style fingerprint (two FNV-1a passes), hex. */
+export function fingerprintBytes(bytes: Uint8Array): string {
+  return fnv1a(bytes, 0x811c9dc5) + fnv1a(bytes, 0x9e3779b9)
+}
+
+function fnv1a(bytes: Uint8Array, seed: number): string {
+  let hash = seed
+  for (const byte of bytes) {
+    hash ^= byte
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0')
+}
+
+function changedIdsOf(shapes: Y.Map<unknown>, events: Y.YEvent<Y.AbstractType<unknown>>[]): Set<string> {
+  const ids = new Set<string>()
+  for (const event of events) {
+    if (event.target === shapes) {
+      for (const key of (event as Y.YMapEvent<unknown>).keysChanged) ids.add(String(key))
+    } else if (event.path.length > 0) {
+      ids.add(String(event.path[0]))
+    }
+  }
+  return ids
+}
+
+function compareShapes(a: Shape, b: Shape): number {
+  if (a.order !== b.order) return a.order < b.order ? -1 : 1
+  if (a.id === b.id) return 0
+  return a.id < b.id ? -1 : 1
+}
+
+function readShape(id: string, entry: Y.Map<unknown>): Shape | undefined {
+  switch (entry.get('kind')) {
+    case 'rectangle':
+      return readRectangle(id, entry)
+    default:
+      return undefined
+  }
+}
+
+function readRectangle(id: string, entry: Y.Map<unknown>): RectangleShape | undefined {
+  const box = readBox(entry)
+  const style = readStyle(entry)
+  const order = entry.get('order')
+  if (!box || !style || typeof order !== 'string') return undefined
+  return { id, kind: 'rectangle', order, ...box, ...style }
+}
+
+function readBox(entry: Y.Map<unknown>): Box | undefined {
+  const x = entry.get('x')
+  const y = entry.get('y')
+  const width = entry.get('width')
+  const height = entry.get('height')
+  if (!isFiniteNumber(x) || !isFiniteNumber(y) || !isFiniteNumber(width) || !isFiniteNumber(height)) {
+    return undefined
+  }
+  return { x, y, width, height }
+}
+
+function readStyle(entry: Y.Map<unknown>): Style | undefined {
+  const strokeColor = entry.get('strokeColor')
+  const fillColor = entry.get('fillColor')
+  const strokeWidth = entry.get('strokeWidth')
+  if (typeof strokeColor !== 'string' || typeof fillColor !== 'string') return undefined
+  if (!isFiniteNumber(strokeWidth)) return undefined
+  return { strokeColor, fillColor, strokeWidth }
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value)
+}

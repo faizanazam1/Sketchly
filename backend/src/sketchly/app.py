@@ -1,24 +1,68 @@
 """FastAPI application for Sketchly."""
 
-from fastapi import FastAPI
+import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import cast
+
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from psycopg_pool import AsyncConnectionPool
 
-from sketchly.config import load_settings
+from sketchly import boards_repo
+from sketchly.config import Settings, load_settings
+from sketchly.db import create_pool
+from sketchly.live import LiveBoards
+from sketchly.secrets_util import hash_secret, new_secret
+from sketchly.ws import router as ws_router
 
 
-def create_app() -> FastAPI:
-    settings = load_settings()
-    app = FastAPI(title="Sketchly")
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings if settings is not None else load_settings()
+    pool = create_pool(settings.database_url)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        await pool.open()
+        app.state.pool = pool
+        app.state.live_boards = LiveBoards(pool)
+        try:
+            yield
+        finally:
+            await pool.close()
+
+    app = FastAPI(title="Sketchly", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.include_router(ws_router)
 
     @app.get("/api/health")
     async def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.post("/api/boards", status_code=201)
+    async def create_board(request: Request) -> dict[str, str]:
+        board_id = uuid.uuid4()
+        edit_secret, view_secret, owner_secret = new_secret(), new_secret(), new_secret()
+        pool = cast(AsyncConnectionPool, request.app.state.pool)
+        async with pool.connection() as conn:
+            await boards_repo.insert_board(
+                conn,
+                board_id,
+                edit_hash=hash_secret(edit_secret),
+                view_hash=hash_secret(view_secret),
+                owner_hash=hash_secret(owner_secret),
+            )
+        return {
+            "boardId": str(board_id),
+            "editSecret": edit_secret,
+            "viewSecret": view_secret,
+            "ownerSecret": owner_secret,
+        }
 
     return app
 

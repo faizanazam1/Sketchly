@@ -1,0 +1,103 @@
+# Sketchly implementation design (lead's decisions — binding for all builders)
+
+This file is committed to the repo as `docs/implementation.md` by ticket 02. Later tickets extend it when they add
+protocol messages or modules; keep it accurate.
+
+## Links and secrets
+- Secrets: 128-bit random, base64url without padding (`secrets.token_urlsafe(16)`), three per Board (edit, view, owner).
+- Only `sha256(secret).hexdigest()` is stored. Secrets are never logged (no secret in any log line, URL path or query string).
+- Board ID: random UUID (uuid4), stored as `uuid` in Postgres.
+- Links put the secret in the URL **fragment** so it never reaches any server log: `<origin>/board#<secret>`.
+  The same route opens Edit, View and Owner links; the server tells the client its role.
+- `POST /api/boards` → `201 {"boardId": "...", "editSecret": "...", "viewSecret": "...", "ownerSecret": "..."}`.
+  The frontend builds links from `window.location.origin`.
+
+## WebSocket protocol — endpoint `/api/ws` (no secret, no board id in the URL)
+Text frames are JSON control messages; binary frames are standard y-protocols messages
+(first varuint = message type: `0` sync, `1` awareness — same framing as y-websocket).
+
+1. Client → server, first message, text: `{"type":"auth","secret":"<secret>"}`. Nothing else may be sent before it.
+2. Server → client, text: `{"type":"session","boardId":"...","role":"editor"|"viewer","owner":bool,"locked":bool,"overLimit":bool}`.
+   (`owner` true when the secret used was the Owner secret; the Owner connects as an editor.)
+   On failure the server closes instead (see close codes).
+3. Then both sides speak y-protocols: client sends sync step 1 (its state vector); server answers with sync step 2
+   containing only what the client is missing, and also sends its own sync step 1; updates flow as sync update messages.
+   Awareness messages are relayed to every other connection on the Board.
+4. Server → client control messages (text):
+   - `{"type":"lock","locked":bool}` — lock state changed (ticket 17)
+   - `{"type":"refused","reason":"viewer"|"locked"|"too_large"}` — an update from this client was refused and NOT applied (tickets 11, 14, 17)
+   - `{"type":"overLimit","overLimit":bool}` — Board size status changed (ticket 14)
+   - `{"type":"disconnect","reason":"link_replaced"|"link_expired"|"deleted"}` — sent just before closing (ticket 18)
+5. Heartbeat (ticket 15): client sends text `{"type":"ping"}` every 20 s; server replies `{"type":"pong"}`.
+
+Close codes: `4400` bad/missing auth message, `4404` unknown secret / Board doesn't exist, `4409` Board full (11th Participant),
+`4410` link replaced, `4411` link expired, `4412` Board deleted.
+
+## Server modules (backend/src/sketchly)
+- `app.py` — FastAPI app factory `create_app(settings)` + module-level `app`.
+- `config.py` — settings from env (DATABASE_URL, CORS_ORIGINS, ...).
+- `db.py` — psycopg AsyncConnectionPool lifecycle; plain SQL.
+- `boards_repo.py` — SQL for boards / snapshots / update log.
+- `live.py` — registry of live Boards: one pycrdt `Doc` per open Board + set of connections; load on first connect
+  (snapshot + later log entries), drop after last disconnect (after final save).
+- `ws.py` — WebSocket endpoint implementing the protocol above.
+- `secrets_util.py` (or similar) — secret generation + hashing.
+
+## Database (Alembic raw-SQL migrations)
+- `boards(id uuid pk, edit_hash text unique, view_hash text unique, owner_hash text unique, edit_expires_at timestamptz null,
+  view_expires_at timestamptz null, locked bool default false, size_bytes bigint default 0, created_at, updated_at)`
+- `snapshots(board_id uuid pk references boards on delete cascade, state bytea, size_bytes bigint, created_at)` — at most one per Board
+- `update_log(board_id uuid references boards on delete cascade, seq bigserial, update bytea, created_at, primary key (board_id, seq))`
+
+## Frontend modules (frontend/src)
+- `board/BoardModel.ts` — THE ONLY code that touches the Y.Doc's contents. Public interface (grow it per ticket, keep it deep):
+  - `new BoardModel(doc?: Y.Doc)`; `readonly doc: Y.Doc` (exposed ONLY so sync providers / simulated network can exchange updates)
+  - Commands (each one transaction with the model's local origin = one Commit = one undo step):
+    `createShape(input) → id`, `updateShapes(ids, props)`, `transformShapes([{id,x,y,width,height}])`, `deleteShapes(ids)`,
+    `bringToFront(ids)`, `sendToBack(ids)`, `setArrowEnd(...)`, text editing methods
+  - `undo()`, `redo()`, `canUndo()`, `canRedo()` — Y.UndoManager scoped to the local origin only
+  - Queries: `getShapes()` (stacking order), `getShape(id)`, `shapesAtPoint(p)`, `shapesInRect(r)`
+  - `subscribe(listener: (changedIds: ReadonlySet<string>) => void) → unsubscribe`
+  - `encodeState(): Uint8Array`, `fingerprint(): string`
+  - Stored layout: `doc.getMap('shapes')`: Shape ID → Y.Map with one key per property
+    (`kind, x, y, width, height, strokeColor, fillColor, strokeWidth, order`, kind-specific keys). Malformed entries are skipped by queries.
+- `board/types.ts` — Shape types (plain readonly objects returned by queries).
+- `sync/WebsocketProvider.ts` — thin provider over y-protocols implementing the WS protocol above; exposes status
+  (`connecting|connected|offline`), session info, events for control messages; takes the secret as a constructor argument.
+- `canvas/Renderer.ts` — Canvas 2D renderer reading Board model queries (+ Presence later). Camera is local.
+- `tools/` — one module per tool; gestures commit once on pointer release.
+- `pages/HomePage.tsx`, `pages/BoardPage.tsx`, `pages/NotFoundPage.tsx` ("This Board doesn't exist"), later `pages/LabPage.tsx`.
+- `api.ts` — HTTP client (`VITE_API_URL`).
+
+## Test seams
+1. Board model + simulated network: `frontend/src/**/*.test.ts`, Vitest + fast-check (`npm test`).
+2. Server public surface:
+   - pytest in `backend/tests/` for HTTP-only behaviour (create Board, owner endpoints, hashes in DB, secrets absent from logs).
+   - Node clients built on BoardModel + WebsocketProvider against the real server: `frontend/tests/server/*.test.ts`,
+     run by `npm run test:server` (separate vitest config). Its global setup creates a throwaway Postgres DB, runs
+     `uv run alembic upgrade head` in `../backend`, starts `uv run uvicorn` on a free port, and tears both down.
+     Tests may restart the server process to prove state reloads from Postgres. Node 22's global WebSocket is used.
+3. Browser: Playwright in `frontend/e2e/`, two browser contexts.
+
+## Implementation status (ticket 02)
+
+What exists after ticket 02, and where it departs from the text above:
+
+- Migration `0002_boards` (`backend/alembic/versions/0002_boards.py`) creates `boards`, `snapshots` and `update_log`.
+  The update payload column is named `"update"` (quoted, because `UPDATE` is a reserved word).
+  Snapshots are not written yet; the live copy is rebuilt from the update log. Compaction is ticket 13.
+- `POST /api/boards` is in `backend/src/sketchly/app.py`. Hashes are `sha256(secret).hexdigest()`.
+- `/api/ws` is in `backend/src/sketchly/ws.py`; the live registry is `backend/src/sketchly/live.py`.
+  The server replies `pong` to `ping`. It refuses updates from Viewers with `refused` / `viewer`, which is
+  ticket 11's rule brought forward because the View link is issued now.
+  Awareness frames are relayed as-is. Updates are appended to the log one at a time before they are broadcast.
+- Frontend: `src/board/BoardModel.ts` (the only code touching the Y.Doc), `src/sync/WebsocketProvider.ts`,
+  `src/canvas/`, `src/tools/rectangleTool.ts`, `src/pages/`.
+  `fingerprint()` is a non-cryptographic FNV-1a hash of `encodeState()`, used only to compare copies.
+- Client sync uses `lib0` and `y-protocols/sync` directly. `lib0` is pinned exactly to 0.2.121, which satisfies the range y-protocols 1.0.7 declares.
+- Test hook: `window.__sketchly = { board }` exists only in development and test builds.
+- Tests:
+  - `backend/tests/test_boards_http.py`: the Board response, hashes only in the DB, no secrets in logs.
+  - `frontend/tests/server/`: `npm run test:server`. `globalSetup.ts` creates a throwaway database, migrates it,
+    starts uvicorn on a free port, and tears all of it down. Tests restart the server to show reloading from Postgres.
+  - `frontend/e2e/`: Playwright. The webServer recreates `sketchly_e2e`, runs `alembic upgrade head`, then serves.

@@ -1,11 +1,20 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig, devices } from '@playwright/test'
 
 const FRONTEND_PORT = 5173
 const BACKEND_PORT = 8000
 const backendUrl = `http://localhost:${BACKEND_PORT}`
 
-// The smoke test needs both apps: Vite serves the frontend and `uv run uvicorn`
-// (from ../backend) serves the API. Reuse already-running servers when present.
+// Admin connection used to (re)create the throwaway e2e database. CI sets TEST_DATABASE_URL.
+const adminDatabaseUrl =
+  process.env.TEST_DATABASE_URL ?? 'postgresql://postgres:postgres@localhost:5432/postgres'
+const E2E_DATABASE_NAME = 'sketchly_e2e'
+const e2eDatabaseUrl = new URL(adminDatabaseUrl)
+e2eDatabaseUrl.pathname = `/${E2E_DATABASE_NAME}`
+const databaseScript = fileURLToPath(new URL('./tests/support/database.mjs', import.meta.url))
+
+// Vite serves the frontend. The backend is started against a freshly created and migrated
+// database: recreate it, run `alembic upgrade head`, then serve. Reuse running servers locally.
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
@@ -19,11 +28,16 @@ export default defineConfig({
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [
     {
-      command: 'uv run uvicorn sketchly.app:app --port 8000',
+      command: [
+        `node ${databaseScript} create ${adminDatabaseUrl} ${E2E_DATABASE_NAME}`,
+        'uv run alembic upgrade head',
+        `uv run uvicorn sketchly.app:app --port ${BACKEND_PORT}`,
+      ].join(' && '),
       cwd: '../backend',
       url: `${backendUrl}/api/health`,
       reuseExistingServer: !process.env.CI,
       env: {
+        DATABASE_URL: e2eDatabaseUrl.toString(),
         CORS_ORIGINS: `http://localhost:${FRONTEND_PORT}`,
       },
       timeout: 120_000,

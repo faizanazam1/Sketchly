@@ -135,3 +135,11 @@ What exists after ticket 02, and where it departs from the text above:
 - `tools/boxDrawingTool.ts` builds the Rectangle and Ellipse tools. `ToolContext.newShapeStyle` carries the style last chosen in the Style panel into new Shapes.
 - `ui/StylePanel.tsx` is shown while Shapes are selected. Its height is always reserved so that the canvas does not move during a gesture.
 - Stacking shortcuts (Toolbar): Ctrl/Cmd+Shift+] brings to front and Ctrl/Cmd+Shift+[ sends to back. Plain ] and [ do the same.
+
+## Implementation status (ticket 09)
+
+- Presence uses y-protocols awareness on the Board's doc. `WebsocketProvider` owns the `Awareness` (`provider.awareness`): local changes go out as type-1 frames, incoming ones are applied, the full local state is sent on every (re)connect, and `destroy()` removes it.
+- Server: `backend/src/sketchly/awareness.py` (minimal codec). `live.py` keeps the latest entry per awareness client ID (presence only, never saved), and each connection's announced IDs. `ws.py` relays awareness frames, replays current states to a new connection, and broadcasts removal (null state, clock + 1) for a connection's clients when it closes. Malformed awareness frames are dropped.
+- Frontend: `src/presence/` (`Presence.ts`, `identity.ts`, `PeopleList.tsx`, `NameDialog.tsx`). Presence publishes at most every 33 ms (leading and trailing). `BoardView` reports the cursor in Board coordinates and draws remote cursors and selections through the Renderer's context (the single Board-to-screen transform).
+- Tests: `frontend/src/presence/Presence.test.ts`, `frontend/tests/server/presence.test.ts`, `frontend/e2e/presence.spec.ts`. The e2e fixture `frontend/e2e/fixtures.ts` stores a default identity so the name prompt does not block other specs.
+

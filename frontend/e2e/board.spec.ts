@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './fixtures'
 
 /** Draw a rectangle with a press, drag and release on the Board canvas, using the Rectangle tool. */
 async function drawRectangle(page: Page): Promise<void> {

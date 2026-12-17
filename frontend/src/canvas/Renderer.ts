@@ -4,6 +4,14 @@ import type { StrokeDraft } from '../tools/types'
 import { HANDLE_SIZE, handlePoints } from './handles'
 import { strokePath } from './strokes'
 
+/** One other Participant as the renderer draws them. Coordinates are in Board space. */
+export interface RemoteView {
+  readonly name: string
+  readonly colour: string
+  readonly cursor: { readonly x: number; readonly y: number } | null
+  readonly selection: readonly string[]
+}
+
 /** Everything the renderer draws for one frame. The renderer holds no state of its own. */
 export interface Scene {
   readonly shapes: readonly Shape[]
@@ -14,10 +22,22 @@ export interface Scene {
   readonly outline: Box | null
   /** A freehand stroke still being drawn. */
   readonly stroke?: StrokeDraft | null
+  /** Other Participants: their cursors and selections. */
+  readonly remotes?: readonly RemoteView[]
 }
 
 const SELECTION_COLOR = '#4a7bd0'
 const SELECTION_PADDING = 3
+/** Pointer arrow, in Board units, tip at the origin. */
+const CURSOR_OUTLINE: ReadonlyArray<readonly [number, number]> = [
+  [0, 0],
+  [0, 16],
+  [4, 12.5],
+  [7, 19],
+  [9, 18],
+  [6, 11.5],
+  [11, 11.5],
+]
 
 /** Draws Shapes, the selection and an optional dashed outline on a Canvas 2D context. */
 export class Renderer {
@@ -61,6 +81,59 @@ export class Renderer {
     }
     if (scene.selectionBounds) this.drawHandles(scene.selectionBounds)
     if (scene.outline) this.drawDashed(scene.outline)
+    // Remote presence is drawn last so it sits above the local editing overlays.
+    const remotes = scene.remotes ?? []
+    for (const remote of remotes) this.drawRemoteSelection(remote, scene.shapes)
+    for (const remote of remotes) this.drawRemoteCursor(remote)
+  }
+
+  /** Other Participants' selections: dashed outlines in their colour. */
+  private drawRemoteSelection(remote: RemoteView, shapes: readonly Shape[]): void {
+    const ctx = this.context
+    const selected = new Set(remote.selection)
+    ctx.save()
+    ctx.setLineDash([4, 3])
+    ctx.strokeStyle = remote.colour
+    ctx.lineWidth = 1.5
+    for (const shape of shapes) {
+      if (!selected.has(shape.id)) continue
+      ctx.strokeRect(
+        shape.x - SELECTION_PADDING - 2,
+        shape.y - SELECTION_PADDING - 2,
+        shape.width + (SELECTION_PADDING + 2) * 2,
+        shape.height + (SELECTION_PADDING + 2) * 2,
+      )
+    }
+    ctx.restore()
+  }
+
+  /** A pointer arrow at the remote cursor with the Participant's name beside it. */
+  private drawRemoteCursor(remote: RemoteView): void {
+    if (remote.cursor === null) return
+    const ctx = this.context
+    const { x, y } = remote.cursor
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.beginPath()
+    CURSOR_OUTLINE.forEach(([px, py], index) => {
+      if (index === 0) ctx.moveTo(px, py)
+      else ctx.lineTo(px, py)
+    })
+    ctx.closePath()
+    ctx.fillStyle = remote.colour
+    ctx.strokeStyle = '#ffffff'
+    ctx.lineWidth = 1
+    ctx.fill()
+    ctx.stroke()
+    ctx.font = '12px system-ui, sans-serif'
+    ctx.textBaseline = 'middle'
+    const label = remote.name
+    const width = ctx.measureText(label).width + 8
+    ctx.fillStyle = remote.colour
+    ctx.fillRect(12, 14, width, 18)
+    ctx.fillStyle = '#ffffff'
+    ctx.fillText(label, 16, 23)
+    ctx.restore()
   }
 
   /** A stroke is filled with its stroke colour; it has no fill of its own. */

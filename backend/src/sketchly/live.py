@@ -23,7 +23,7 @@ from typing import Any
 from psycopg_pool import AsyncConnectionPool
 from pycrdt import Doc
 
-from sketchly import boards_repo
+from sketchly import awareness, boards_repo
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +38,8 @@ class Participant:
     role: str
     owner: bool
     outbox: asyncio.Queue[Frame] = field(default_factory=asyncio.Queue)
+    # Awareness client IDs this connection has announced and not yet removed.
+    announced: set[int] = field(default_factory=set)
 
 
 @dataclass(eq=False)
@@ -54,6 +56,8 @@ class LiveBoard:
     loaded: bool = False
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     retire_task: asyncio.Task[None] | None = None
+    # Latest awareness entry per client ID: (clock, encoded entry). Presence only; never saved.
+    presence: dict[int, tuple[int, bytes]] = field(default_factory=dict)
 
     def apply_update(self, update: bytes) -> None:
         """Apply one update to the live copy and queue it for the update log."""
@@ -68,6 +72,38 @@ class LiveBoard:
         for participant in self.participants:
             if participant is not sender:
                 participant.outbox.put_nowait(frame)
+
+    def record_awareness(self, sender: Participant, update: bytes) -> None:
+        """Keep the latest state per client ID so new connections can be told who is here."""
+        for entry in awareness.decode_update(update):
+            current = self.presence.get(entry.client_id)
+            if current is not None and entry.clock < current[0]:
+                continue
+            if entry.state == awareness.NULL_STATE:
+                self.presence.pop(entry.client_id, None)
+                sender.announced.discard(entry.client_id)
+            else:
+                self.presence[entry.client_id] = (entry.clock, entry.raw)
+                sender.announced.add(entry.client_id)
+
+    def presence_frame(self) -> Frame | None:
+        """One awareness frame with every stored state, or None when nobody is announced."""
+        if not self.presence:
+            return None
+        entries = [raw for _, raw in self.presence.values()]
+        return awareness.frame_from_update(awareness.encode_entries(entries))
+
+    def remove_announced(self, sender: Participant) -> Frame | None:
+        """Mark the clients a closing connection announced as removed; return the frame to relay."""
+        removed: list[bytes] = []
+        for client_id in sorted(sender.announced):
+            current = self.presence.pop(client_id, None)
+            if current is not None:
+                removed.append(awareness.encode_removal(client_id, current[0] + 1))
+        sender.announced.clear()
+        if not removed:
+            return None
+        return awareness.frame_from_update(awareness.encode_entries(removed))
 
 
 class LiveBoards:

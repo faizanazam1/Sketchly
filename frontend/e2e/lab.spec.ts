@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './fixtures'
 
 /** Drag on one Participant's canvas, from and to are canvas-relative CSS pixels. */
 async function drag(page: Page, participantId: string, from: { x: number; y: number }, to: { x: number; y: number }) {

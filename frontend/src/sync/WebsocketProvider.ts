@@ -1,5 +1,11 @@
 import * as decoding from 'lib0/decoding'
 import * as encoding from 'lib0/encoding'
+import {
+  Awareness,
+  applyAwarenessUpdate,
+  encodeAwarenessUpdate,
+  removeAwarenessStates,
+} from 'y-protocols/awareness'
 import * as syncProtocol from 'y-protocols/sync'
 import type * as Y from 'yjs'
 import type { SessionInfo } from './messages'
@@ -19,8 +25,6 @@ export interface ProviderEvents {
   status: ProviderStatus
   session: SessionInfo
   control: ControlMessage
-  /** Raw y-protocols awareness frame, relayed by the server. */
-  awareness: Uint8Array
   /** The server answered our sync request; the copy now has everything the server had. */
   synced: undefined
   /** The server closed with a terminal code (4400-4499); reconnection has stopped. */
@@ -63,6 +67,8 @@ type AnyListener = (payload: never) => void
  */
 export class WebsocketProvider {
   private readonly doc: Y.Doc
+  /** Presence for this Board: local state is sent, remote states are applied. Owned by the provider. */
+  readonly awareness: Awareness
   private readonly url: string
   private readonly secret: string
   private readonly WebSocketImpl: typeof WebSocket
@@ -91,7 +97,9 @@ export class WebsocketProvider {
     this.maxBackoffMs = options.maxBackoffMs ?? 10_000
     this.heartbeatIntervalMs = options.heartbeatIntervalMs ?? 20_000
     this.heartbeatTimeoutMs = options.heartbeatTimeoutMs ?? 10_000
+    this.awareness = new Awareness(this.doc)
     this.doc.on('update', this.handleLocalUpdate)
+    this.awareness.on('update', this.handleAwarenessUpdate)
     this.connect()
   }
 
@@ -125,6 +133,10 @@ export class WebsocketProvider {
 
   /** Close the socket and stop reconnecting. */
   destroy(): void {
+    // Remove this Participant's presence first, while the socket can still carry the removal.
+    removeAwarenessStates(this.awareness, [this.awareness.clientID], 'destroy')
+    this.awareness.off('update', this.handleAwarenessUpdate)
+    this.awareness.destroy()
     this.stopped = true
     this.doc.off('update', this.handleLocalUpdate)
     if (this.retryTimer !== null) clearTimeout(this.retryTimer)
@@ -195,7 +207,7 @@ export class WebsocketProvider {
       if (syncType === syncProtocol.messageYjsSyncStep2) this.markSynced()
       if (encoding.length(encoder) > 1) this.sendBytes(encoding.toUint8Array(encoder))
     } else if (messageType === MESSAGE_AWARENESS) {
-      this.emit('awareness', bytes)
+      applyAwarenessUpdate(this.awareness, decoding.readVarUint8Array(decoder), this)
     }
   }
 
@@ -219,6 +231,7 @@ export class WebsocketProvider {
       this.setStatus('connected')
       this.emit('session', this.session)
       this.sendSyncStep1()
+      this.sendLocalAwareness()
       this.startHeartbeat()
       return
     }
@@ -267,6 +280,29 @@ export class WebsocketProvider {
     const encoder = encoding.createEncoder()
     encoding.writeVarUint(encoder, MESSAGE_SYNC)
     syncProtocol.writeSyncStep1(encoder, this.doc)
+    this.sendBytes(encoding.toUint8Array(encoder))
+  }
+
+  /** On every (re)connect, send the full local presence state so the server and others have it. */
+  private sendLocalAwareness(): void {
+    if (this.awareness.getLocalState() === null) return
+    this.sendAwareness([this.awareness.clientID])
+  }
+
+  private readonly handleAwarenessUpdate = (
+    changes: { added: number[]; updated: number[]; removed: number[] },
+    origin: unknown,
+  ): void => {
+    if (origin === this || this.session === null) return
+    const changed = [...changes.added, ...changes.updated, ...changes.removed]
+    if (!changed.includes(this.awareness.clientID)) return
+    this.sendAwareness([this.awareness.clientID])
+  }
+
+  private sendAwareness(clients: number[]): void {
+    const encoder = encoding.createEncoder()
+    encoding.writeVarUint(encoder, MESSAGE_AWARENESS)
+    encoding.writeVarUint8Array(encoder, encodeAwarenessUpdate(this.awareness, clients))
     this.sendBytes(encoding.toUint8Array(encoder))
   }
 

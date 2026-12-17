@@ -23,7 +23,7 @@ from pycrdt import (
     read_message,
 )
 
-from sketchly import boards_repo
+from sketchly import awareness, boards_repo
 from sketchly.live import Frame, LiveBoard, LiveBoards, Participant
 from sketchly.secrets_util import hash_secret
 
@@ -75,10 +75,16 @@ async def board_socket(websocket: WebSocket) -> None:
     sender = asyncio.create_task(_pump(websocket, participant.outbox))
     try:
         participant.outbox.put_nowait(create_sync_message(live.doc))
+        presence = live.presence_frame()
+        if presence is not None:
+            participant.outbox.put_nowait(presence)
         await _receive_loop(websocket, registry, live, participant)
     except WebSocketDisconnect:
         pass
     finally:
+        removal = live.remove_announced(participant)
+        if removal is not None:
+            live.broadcast(participant, removal)
         registry.leave(access.board_id, participant)
         sender.cancel()
 
@@ -107,6 +113,12 @@ async def _handle_binary(
     if not data:
         return
     if data[0] == YMessageType.AWARENESS:
+        try:
+            update = awareness.update_from_frame(data)
+            awareness.decode_update(update)
+        except ValueError:
+            return
+        live.record_awareness(participant, update)
         live.broadcast(participant, data)
         return
     if data[0] != YMessageType.SYNC or len(data) < 2:

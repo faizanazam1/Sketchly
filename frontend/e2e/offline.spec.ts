@@ -1,4 +1,4 @@
-import { expect, test, type Page, type WebSocketRoute } from '@playwright/test'
+import { expect, test, type Page, type WebSocketRoute } from './fixtures'
 
 /**
  * Network control without setOffline: Chromium's offline emulation does not cut an open WebSocket,

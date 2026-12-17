@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { Awareness } from 'y-protocols/awareness'
 import { BoardModel } from '../board/BoardModel'
 import { webSocketUrl } from '../api'
 import { apiBaseUrl } from '../config'
@@ -18,6 +19,8 @@ export type BoardConnection =
       readonly board: BoardModel
       readonly status: ConnectionState
       readonly session: SessionInfo | null
+      /** Presence for this Board; the provider owns it and removes this tab's state on destroy. */
+      readonly awareness: Awareness
     }
   | { readonly phase: 'notFound' }
 
@@ -28,6 +31,7 @@ type Internal =
       readonly board: BoardModel
       readonly providerStatus: ProviderStatus
       readonly session: SessionInfo | null
+      readonly awareness: Awareness
     }
 
 /**
@@ -67,7 +71,7 @@ export function useBoardConnection(secret: string): BoardConnection {
       current.on('closed', ({ code }) => {
         if (code === 4404) setInternal({ phase: 'notFound' })
       })
-      setInternal({ phase: 'ready', board, providerStatus: current.status, session: null })
+      setInternal({ phase: 'ready', board, providerStatus: current.status, session: null, awareness: current.awareness })
     })()
 
     return () => {
@@ -83,6 +87,7 @@ export function useBoardConnection(secret: string): BoardConnection {
     board: internal.board,
     status: online ? internal.providerStatus : 'offline',
     session: internal.session,
+    awareness: internal.awareness,
   }
 }
 

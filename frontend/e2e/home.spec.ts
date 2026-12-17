@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 
 test('home page loads and reports the backend as healthy', async ({ page }) => {
   await page.goto('/')

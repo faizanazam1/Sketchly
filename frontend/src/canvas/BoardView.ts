@@ -1,6 +1,7 @@
 import type { BoardModel } from '../board/BoardModel'
 import { unionBoxes } from '../board/geometry'
 import type { Box, Shape, Style } from '../board/types'
+import type { Presence } from '../presence/Presence'
 import { DEFAULT_TOOL, findTool, type ToolId } from '../tools/registry'
 import { Selection } from '../tools/selection'
 import {
@@ -37,6 +38,7 @@ export class BoardView {
   private readonly controller = new AbortController()
   private readonly unsubscribeBoard: () => void
   private readonly unsubscribeSelection: () => void
+  private readonly unsubscribePresence: () => void
   private readonly resizeObserver: ResizeObserver
   private readonly listeners = new Set<ViewListener>()
   private frame: number | null = null
@@ -46,20 +48,31 @@ export class BoardView {
   /** The last style chosen in the Style panel; applied to new Shapes. Empty means Board defaults. */
   private newShapeStyle: Partial<Style> = {}
 
+  /**
+   * `presence` is optional: without it the canvas shows no other Participants and publishes nothing.
+   * Remote cursors and selections are drawn through the same Renderer context as the Shapes, so they
+   * use the same Board-to-screen transform, and the cursor position is reported in Board coordinates.
+   */
   constructor(
     private readonly canvas: HTMLCanvasElement,
     private readonly board: BoardModel,
+    private readonly presence: Presence | null = null,
   ) {
     this.renderer = new Renderer(canvas)
     this.renderer.resize()
     this.state = this.snapshot()
     this.unsubscribeBoard = board.subscribe(() => this.onBoardChanged())
-    this.unsubscribeSelection = this.selection.subscribe(() => this.publish())
+    this.unsubscribeSelection = this.selection.subscribe(() => {
+      this.presence?.setSelection(this.selection.list())
+      this.publish()
+    })
+    this.unsubscribePresence = presence?.subscribe(() => this.scheduleDraw()) ?? (() => undefined)
     const signal = this.controller.signal
     canvas.addEventListener('pointerdown', this.onPointerDown, { signal })
     canvas.addEventListener('pointermove', this.onPointerMove, { signal })
     canvas.addEventListener('pointerup', this.onPointerUp, { signal })
     canvas.addEventListener('pointercancel', this.onPointerCancel, { signal })
+    canvas.addEventListener('pointerleave', this.onPointerLeave, { signal })
     this.resizeObserver = new ResizeObserver(() => {
       this.renderer.resize()
       this.scheduleDraw()
@@ -126,6 +139,7 @@ export class BoardView {
     this.controller.abort()
     this.unsubscribeBoard()
     this.unsubscribeSelection()
+    this.unsubscribePresence()
     this.resizeObserver.disconnect()
     this.listeners.clear()
     if (this.frame !== null) cancelAnimationFrame(this.frame)
@@ -175,6 +189,7 @@ export class BoardView {
       selectionBounds: selected.length > 0 ? unionBoxes(selected) : null,
       outline: overlay.outline,
       stroke: overlay.stroke ?? null,
+      remotes: this.presence?.remotes() ?? [],
     }
     this.renderer.draw(scene)
   }
@@ -199,6 +214,8 @@ export class BoardView {
   }
 
   private readonly onPointerMove = (event: PointerEvent): void => {
+    const point = this.sampleOf(event)
+    this.presence?.setCursor({ x: point.x, y: point.y })
     if (!this.canvas.hasPointerCapture(event.pointerId)) return
     const gesture = this.gesture
     if (gesture) {
@@ -218,6 +235,10 @@ export class BoardView {
     gesture?.release(this.sampleOf(event))
     this.scheduleDraw()
     this.publish()
+  }
+
+  private readonly onPointerLeave = (): void => {
+    this.presence?.setCursor(null)
   }
 
   private readonly onPointerCancel = (event: PointerEvent): void => {

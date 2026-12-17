@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './fixtures'
 
 /** Stored points of every freehand Shape on the page's copy of the Board. */
 async function strokes(page: Page): Promise<number[][][] | undefined> {

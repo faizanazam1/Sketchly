@@ -24,7 +24,9 @@ class FreehandGesture implements Gesture {
   }
 
   release(point: PointerSample): void {
-    this.points.push(toPoint(point))
+    // A pen reports pressure 0 on pointer up. The final point keeps the pressure it had while drawing.
+    const last = this.points[this.points.length - 1]
+    this.points.push([point.x, point.y, last[2]])
     const extent = extentOf(this.points)
     if (extent.width < MIN_SIZE && extent.height < MIN_SIZE) return
     this.context.board.createShape({ kind: 'freehand', points: this.points })

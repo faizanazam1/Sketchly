@@ -57,3 +57,43 @@ test('a freehand stroke drawn in one tab appears in another tab and survives rel
     await otherContext.close()
   }
 })
+
+test('pen pressure is stored with each point of a stroke', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Create Board' }).click()
+  await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'connected')
+  await page.keyboard.press('p')
+
+  const box = await page.getByTestId('board-canvas').boundingBox()
+  if (!box) throw new Error('canvas has no layout box')
+  // Real pen input from the browser (CDP Input.dispatchMouseEvent with pointerType 'pen' and force),
+  // so the pointer events the app sees are genuine pen events with pressure.
+  const cdp = await page.context().newCDPSession(page)
+  const steps = 9
+  const at = (i: number) => ({ x: box.x + 40 + i * 20, y: box.y + 200 })
+  const pressureAt = (i: number) => Math.round((0.1 + (0.8 * i) / (steps - 1)) * 100) / 100
+
+  await cdp.send('Input.dispatchMouseEvent', {
+    type: 'mousePressed', ...at(0), button: 'left', buttons: 1, clickCount: 1,
+    pointerType: 'pen', force: pressureAt(0),
+  })
+  for (let i = 1; i < steps; i++) {
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved', ...at(i), button: 'left', buttons: 1,
+      pointerType: 'pen', force: pressureAt(i),
+    })
+  }
+  await cdp.send('Input.dispatchMouseEvent', {
+    type: 'mouseReleased', ...at(steps - 1), button: 'left', buttons: 0, clickCount: 1,
+    pointerType: 'pen', force: 0,
+  })
+
+  await expect.poll(() => strokes(page)).toHaveLength(1)
+  const drawn = await strokes(page)
+  const pressures = (drawn?.[0] ?? []).map(([, , pressure]) => pressure)
+  expect(pressures.length).toBeGreaterThanOrEqual(steps)
+  expect(Math.min(...pressures)).toBeCloseTo(0.1, 2)
+  expect(Math.max(...pressures)).toBeCloseTo(0.9, 2)
+  // Pressure rises across the stroke, as it was drawn.
+  expect(pressures[pressures.length - 1]).toBeGreaterThan(pressures[0])
+})

@@ -36,6 +36,19 @@ export interface Overlay {
   readonly outline: Box | null
   /** A freehand stroke still being drawn. */
   readonly stroke?: StrokeDraft
+  /** A Shape to highlight as the target an arrow end would attach to. */
+  readonly highlightId?: string
+  /**
+   * Arrow ends being previewed. `id` null is an arrow being drawn (shown on top); otherwise it is
+   * the drawn ends of the existing arrow with that ID, replacing its own.
+   */
+  readonly arrowPreview?: ArrowPreview
+}
+
+export interface ArrowPreview {
+  readonly id: string | null
+  readonly start: Point
+  readonly end: Point
 }
 
 export const EMPTY_OVERLAY: Overlay = { geometry: new Map(), outline: null }

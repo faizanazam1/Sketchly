@@ -23,7 +23,7 @@ export interface Style {
   readonly strokeWidth: number
 }
 
-interface ShapeCommon extends Box, Style {
+export interface ShapeCommon extends Box, Style {
   readonly id: string
   /** Fractional-index key for stacking order; equal keys are ordered by id. */
   readonly order: string
@@ -50,8 +50,30 @@ export interface FreehandShape extends ShapeCommon {
   readonly points: readonly FreehandPoint[]
 }
 
+/**
+ * One end of an arrow as queries report it. `x, y` is where the end is drawn: for an attached end,
+ * the point where the arrow leaves the target's outline; otherwise the last known position.
+ * `shapeId` is present only while `attached` is true.
+ */
+export interface ArrowEnd {
+  readonly x: number
+  readonly y: number
+  readonly attached: boolean
+  readonly shapeId?: string
+}
+
+/**
+ * A straight arrow. Its box is the bounding box of its drawn ends (as queried). Ends are resolved
+ * at query time; see `board/arrows.ts`.
+ */
+export interface ArrowShape extends ShapeCommon {
+  readonly kind: 'arrow'
+  readonly start: ArrowEnd
+  readonly end: ArrowEnd
+}
+
 /** Every Shape kind currently understood by the Board model. */
-export type Shape = RectangleShape | EllipseShape | FreehandShape
+export type Shape = RectangleShape | EllipseShape | FreehandShape | ArrowShape
 
 export type ShapeKind = Shape['kind']
 

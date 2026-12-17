@@ -1,11 +1,13 @@
 import type { BoardModel } from '../board/BoardModel'
 import { unionBoxes } from '../board/geometry'
-import type { Box, Shape, Style } from '../board/types'
+import type { ArrowShape, Point, Shape, Style } from '../board/types'
+import { boxOfPoints, mapPoint } from '../board/arrows'
 import { DEFAULT_TOOL, findTool, type ToolId } from '../tools/registry'
 import { Selection } from '../tools/selection'
 import {
   EMPTY_OVERLAY,
   type Gesture,
+  type Overlay,
   type Modifiers,
   type PointerSample,
   type ToolContext,
@@ -165,7 +167,7 @@ export class BoardView {
 
   private draw(): void {
     const overlay = this.gesture?.overlay ?? EMPTY_OVERLAY
-    const shapes = this.board.getShapes().map((shape) => applyGeometry(shape, overlay.geometry.get(shape.id)))
+    const shapes = this.board.getShapes().map((shape) => applyOverlay(shape, overlay))
     const showsSelection = this.activeTool.showsSelection
     const selectedIds = new Set(showsSelection ? this.selection.list() : [])
     const selected = shapes.filter((shape) => selectedIds.has(shape.id))
@@ -175,6 +177,8 @@ export class BoardView {
       selectionBounds: selected.length > 0 ? unionBoxes(selected) : null,
       outline: overlay.outline,
       stroke: overlay.stroke ?? null,
+      highlightId: overlay.highlightId ?? null,
+      arrowDraft: overlay.arrowPreview?.id === null ? overlay.arrowPreview : null,
     }
     this.renderer.draw(scene)
   }
@@ -237,6 +241,24 @@ function styleOf(shape: Shape): Style {
   return { strokeColor: shape.strokeColor, fillColor: shape.fillColor, strokeWidth: shape.strokeWidth }
 }
 
-function applyGeometry(shape: Shape, box: Box | undefined): Shape {
+/** The Shape as it is drawn during a gesture: its Board geometry, or the gesture's local geometry. */
+function applyOverlay(shape: Shape, overlay: Overlay): Shape {
+  if (shape.kind === 'arrow') {
+    const preview = overlay.arrowPreview
+    if (preview && preview.id === shape.id) return withEnds(shape, preview.start, preview.end)
+    const box = overlay.geometry.get(shape.id)
+    return box ? withEnds(shape, mapPoint(shape.start, shape, box), mapPoint(shape.end, shape, box)) : shape
+  }
+  const box = overlay.geometry.get(shape.id)
   return box ? { ...shape, ...box } : shape
+}
+
+/** An arrow drawn between the given points. Attachment is not previewed. */
+function withEnds(shape: ArrowShape, start: Point, end: Point): ArrowShape {
+  return {
+    ...shape,
+    ...boxOfPoints([start, end]),
+    start: { x: start.x, y: start.y, attached: false },
+    end: { x: end.x, y: end.y, attached: false },
+  }
 }

@@ -1,5 +1,6 @@
+import { DEFAULT_STYLE } from '../board/BoardModel'
 import { freehandBoardPoints } from '../board/freehand'
-import type { Box, FreehandPoint, FreehandShape, Shape } from '../board/types'
+import type { ArrowShape, Box, FreehandPoint, FreehandShape, Point, Shape } from '../board/types'
 import type { StrokeDraft } from '../tools/types'
 import { HANDLE_SIZE, handlePoints } from './handles'
 import { strokePath } from './strokes'
@@ -14,10 +15,15 @@ export interface Scene {
   readonly outline: Box | null
   /** A freehand stroke still being drawn. */
   readonly stroke?: StrokeDraft | null
+  /** The Shape an arrow end would attach to, drawn with a highlight. */
+  readonly highlightId?: string | null
+  /** An arrow being drawn, not yet a Shape. */
+  readonly arrowDraft?: { readonly start: Point; readonly end: Point } | null
 }
 
 const SELECTION_COLOR = '#4a7bd0'
 const SELECTION_PADDING = 3
+const HIGHLIGHT_PADDING = 6
 
 /** Draws Shapes, the selection and an optional dashed outline on a Canvas 2D context. */
 export class Renderer {
@@ -53,14 +59,79 @@ export class Renderer {
         case 'freehand':
           this.drawFreehand(shape)
           break
+        case 'arrow':
+          this.drawArrow(shape.start, shape.end, shape.strokeColor, shape.strokeWidth)
+          break
       }
     }
     if (scene.stroke) this.fillStroke(scene.stroke.points, scene.stroke.strokeColor, scene.stroke.strokeWidth, false)
     for (const shape of scene.shapes) {
       if (scene.selectedIds.has(shape.id)) this.drawSelectedOutline(shape)
+      if (shape.kind === 'arrow' && scene.selectedIds.has(shape.id)) this.drawArrowEndHandles(shape)
     }
     if (scene.selectionBounds) this.drawHandles(scene.selectionBounds)
+    if (scene.highlightId) {
+      const target = scene.shapes.find((shape) => shape.id === scene.highlightId)
+      if (target) this.drawHighlight(target)
+    }
+    if (scene.arrowDraft) {
+      this.drawArrow(scene.arrowDraft.start, scene.arrowDraft.end, DEFAULT_STYLE.strokeColor, DEFAULT_STYLE.strokeWidth)
+    }
     if (scene.outline) this.drawDashed(scene.outline)
+  }
+
+  /** A straight line from start to end with an arrowhead at end. Its ends are the drawn points. */
+  private drawArrow(start: Point, end: Point, color: string, strokeWidth: number): void {
+    const ctx = this.context
+    ctx.save()
+    ctx.strokeStyle = color
+    ctx.fillStyle = color
+    ctx.lineWidth = strokeWidth
+    ctx.beginPath()
+    ctx.moveTo(start.x, start.y)
+    ctx.lineTo(end.x, end.y)
+    ctx.stroke()
+    const angle = Math.atan2(end.y - start.y, end.x - start.x)
+    const size = 8 + strokeWidth * 2
+    const spread = Math.PI / 6
+    ctx.beginPath()
+    ctx.moveTo(end.x, end.y)
+    ctx.lineTo(end.x - size * Math.cos(angle - spread), end.y - size * Math.sin(angle - spread))
+    ctx.lineTo(end.x - size * Math.cos(angle + spread), end.y - size * Math.sin(angle + spread))
+    ctx.closePath()
+    ctx.fill()
+    ctx.restore()
+  }
+
+  /** Round handles at both ends of a selected arrow. */
+  private drawArrowEndHandles(shape: ArrowShape): void {
+    const ctx = this.context
+    ctx.save()
+    ctx.strokeStyle = SELECTION_COLOR
+    ctx.fillStyle = '#ffffff'
+    ctx.lineWidth = 1
+    for (const end of [shape.start, shape.end]) {
+      ctx.beginPath()
+      ctx.arc(end.x, end.y, HANDLE_SIZE / 2, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+
+  /** A highlight around a Shape that an arrow end would attach to. */
+  private drawHighlight(shape: Shape): void {
+    const ctx = this.context
+    ctx.save()
+    ctx.strokeStyle = SELECTION_COLOR
+    ctx.lineWidth = 2
+    ctx.strokeRect(
+      shape.x - HIGHLIGHT_PADDING,
+      shape.y - HIGHLIGHT_PADDING,
+      shape.width + HIGHLIGHT_PADDING * 2,
+      shape.height + HIGHLIGHT_PADDING * 2,
+    )
+    ctx.restore()
   }
 
   /** A stroke is filled with its stroke colour; it has no fill of its own. */

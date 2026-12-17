@@ -183,3 +183,12 @@ What exists after ticket 02, and where it departs from the text above:
 - The page wraps the canvas in a relative `div` so the text box can be positioned over it.
 - Tests: `frontend/src/board/text.test.ts`, the text operations in `convergence.test.ts`, and `frontend/e2e/text.spec.ts`.
 
+
+## Implementation status (ticket 16)
+
+- Export lives in `frontend/src/export/`. `exportBoard(board, { format, shapeIds?, background, scale })` returns a Blob. It reads only `board.getShapes()`, so every Participant gets the same result. `downloadBlob` starts the download.
+- SVG (`svg.ts`) is written straight from Shapes, with no canvas. Freehand outlines reuse `strokeOutline`, arrows use the resolved ends and the same arrowhead geometry, and text is escaped for XML. The viewBox covers the Shapes' painted bounds plus 16 units of padding.
+- PNG (`png.ts`) paints onto a detached canvas at 1x or 2x, through `canvas/paint.ts`. That is the same per-Shape code the on-screen Renderer uses. The area is whole Board units, so 2x is exactly double the 1x pixel size.
+- `canvas/paint.ts` holds the per-kind drawing (`paintShape`, `paintArrow`, `paintStroke`, `arrowHeadPoints`). The Renderer keeps the overlays and calls these.
+- `ui/ExportMenu.tsx` is on the Board page for every role. Export covers the selection if one exists, otherwise the whole Board. It is disabled on an empty Board.
+- Tests: `frontend/src/export/export.test.ts` (SVG structure, escaping, viewBox, selection, empty Board) and `frontend/e2e/export.spec.ts` (downloads, 2x dimensions, selection, Viewer, empty Board).

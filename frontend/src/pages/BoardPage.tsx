@@ -4,6 +4,7 @@ import { BoardView, type RedrawStats } from '../canvas/BoardView'
 import type { CameraState } from '../canvas/Camera'
 import type { BoardModel } from '../board/BoardModel'
 import { stressRectangles } from '../dev/stress'
+import { ExportMenu } from '../ui/ExportMenu'
 import { StylePanel } from '../ui/StylePanel'
 import { Toolbar } from '../ui/Toolbar'
 import ConnectionBanner from '../sync/ConnectionBanner'
@@ -99,6 +100,7 @@ function BoardCanvas({ board }: { board: BoardModel }) {
   return (
     <>
       {view && <Toolbar view={view} />}
+      {view && <ExportMenu board={board} view={view} />}
       {view && <StylePanel view={view} />}
       {/* The wrapper is the positioning context for the HTML text box over the canvas. */}
       <div style={{ position: 'relative' }}>

@@ -1,4 +1,5 @@
 import { expect, test, pinIdentity, type Page, type TestIdentity } from './fixtures'
+import { cameraOf, canvasBox, createBoard as createBoardWith } from './support'
 
 const ALICE: TestIdentity = { name: 'Alice', colour: '#e4572e' }
 const BOB: TestIdentity = { name: 'Bob', colour: '#17a2b8' }
@@ -110,6 +111,73 @@ test('tab B sees tab A cursor and selection, and the people list shows both Part
     // Closing Bob's tab removes him from Alice's people list at once.
     await contextB.close()
     await expect(pageA.getByTestId('people-list').getByTestId('participant')).toHaveCount(1)
+  } finally {
+    await contextA.close().catch(() => undefined)
+    await contextB.close().catch(() => undefined)
+  }
+})
+
+/** RGB of the canvas pixel at a CSS-pixel point (the device pixel ratio is applied here). */
+async function pixelAt(page: Page, x: number, y: number): Promise<[number, number, number]> {
+  return page.evaluate(
+    ([px, py]) => {
+      const canvas = document.querySelector('canvas[data-testid="board-canvas"]') as HTMLCanvasElement
+      const ratio = window.devicePixelRatio || 1
+      const data = canvas.getContext('2d')?.getImageData(Math.round(px * ratio), Math.round(py * ratio), 1, 1).data
+      return data ? [data[0], data[1], data[2]] : [0, 0, 0]
+    },
+    [x, y] as const,
+  ) as Promise<[number, number, number]>
+}
+
+test('a remote cursor is drawn at its Board point on a tab zoomed differently', async ({ browser }) => {
+  const contextA = await browser.newContext()
+  await pinIdentity(contextA, ALICE)
+  const pageA = await contextA.newPage()
+  const contextB = await browser.newContext()
+  await pinIdentity(contextB, BOB)
+  const pageB = await contextB.newPage()
+  try {
+    const editUrl = await createBoardWith(pageA)
+    await pageB.goto(editUrl)
+    await expect(pageB.getByTestId('connection-status')).toHaveAttribute('data-status', 'connected')
+
+    // Tab B zooms in about its own point. Tab A stays at the default camera.
+    const boxB = await canvasBox(pageB)
+    await pageB.mouse.move(boxB.x + 100, boxB.y + 100)
+    await pageB.keyboard.down('Control')
+    await pageB.mouse.wheel(0, -200)
+    await pageB.keyboard.up('Control')
+    await expect.poll(async () => (await cameraOf(pageB))?.zoom ?? 1).toBeGreaterThan(1.2)
+    const camB = await cameraOf(pageB)
+    if (!camB) throw new Error('no camera hook on tab B')
+
+    // Alice points at Board (300, 200) on her own canvas.
+    const boxA = await canvasBox(pageA)
+    await pageA.mouse.move(boxA.x + 300, boxA.y + 200, { steps: 3 })
+
+    const aliceCursor = () =>
+      pageB.evaluate(() => {
+        const remote = window.__sketchly?.presence?.remotes().find((r) => r.name === 'Alice')
+        return remote?.cursor ? [Math.round(remote.cursor.x), Math.round(remote.cursor.y)] : null
+      })
+    await expect.poll(aliceCursor).toEqual([300, 200])
+
+    // The arrow's tip is at the screen point of that Board point under B's camera. Pixel (2, 5)
+    // inside the arrow must be Alice's colour; a point left of the tip must not be.
+    // Canvas-relative, like pixelAt.
+    const tip = { x: (300 - camB.x) * camB.zoom, y: (200 - camB.y) * camB.zoom }
+    const isAlice = (rgb: [number, number, number]) =>
+      rgb.every((channel, i) => Math.abs(channel - [0xe4, 0x57, 0x2e][i]!) <= 40)
+    await expect.poll(async () => isAlice(await pixelAt(pageB, tip.x + 2, tip.y + 5))).toBe(true)
+    expect(isAlice(await pixelAt(pageB, tip.x - 20, tip.y + 5))).toBe(false)
+
+    // Moving the pointer repaints the old and the new place: the old arrow is erased.
+    await pageA.mouse.move(boxA.x + 420, boxA.y + 300, { steps: 3 })
+    await expect.poll(aliceCursor).toEqual([420, 300])
+    const moved = { x: (420 - camB.x) * camB.zoom, y: (300 - camB.y) * camB.zoom }
+    await expect.poll(async () => isAlice(await pixelAt(pageB, moved.x + 2, moved.y + 5))).toBe(true)
+    await expect.poll(async () => isAlice(await pixelAt(pageB, tip.x + 2, tip.y + 5))).toBe(false)
   } finally {
     await contextA.close().catch(() => undefined)
     await contextB.close().catch(() => undefined)

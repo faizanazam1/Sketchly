@@ -4,8 +4,10 @@ import type { Box, Point } from '../board/types'
 export const HANDLE_IDS = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const
 export type HandleId = (typeof HANDLE_IDS)[number]
 
-/** Side of a drawn handle, in Board units (the camera is identity, so also CSS pixels). */
+/** Side of a drawn handle, in CSS pixels. Drawn at constant screen size whatever the zoom. */
 export const HANDLE_SIZE = 8
+/** How far from a handle's centre a press still counts as hitting it, in CSS pixels. */
+export const HANDLE_REACH = HANDLE_SIZE / 2 + 2
 
 /** Smallest width or height a resize can produce. */
 const MIN_SIZE = 1
@@ -30,7 +32,7 @@ export function handlePoints(box: Box): Record<HandleId, Point> {
 }
 
 /** The handle whose square (side `2 * reach`) contains the point, if any. */
-export function handleAt(box: Box, point: Point, reach = HANDLE_SIZE / 2 + 2): HandleId | null {
+export function handleAt(box: Box, point: Point, reach = HANDLE_REACH): HandleId | null {
   const points = handlePoints(box)
   for (const id of HANDLE_IDS) {
     const handle = points[id]

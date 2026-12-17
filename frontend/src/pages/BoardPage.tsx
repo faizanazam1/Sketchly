@@ -1,8 +1,10 @@
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocation } from 'react-router-dom'
 import type { Awareness } from 'y-protocols/awareness'
-import { BoardView } from '../canvas/BoardView'
+import { BoardView, type RedrawStats } from '../canvas/BoardView'
+import type { CameraState } from '../canvas/Camera'
 import type { BoardModel } from '../board/BoardModel'
+import { stressRectangles } from '../dev/stress'
 import { NameDialog } from '../presence/NameDialog'
 import { PeopleList } from '../presence/PeopleList'
 import { Presence, type RemotePresence, type Role } from '../presence/Presence'
@@ -24,7 +26,17 @@ export interface BoardLinks {
 declare global {
   interface Window {
     /** Test hook: present only in development and test builds. */
-    __sketchly?: { board: BoardModel; selectedIds: () => string[]; presence?: Presence }
+    __sketchly?: {
+      board: BoardModel
+      selectedIds: () => string[]
+      /** This tab's camera (zoom and pan). Local to the tab. */
+      camera: () => CameraState
+      /** Presence of this tab: the other Participants it sees. */
+      presence?: Presence
+      redrawStats: () => RedrawStats
+      resetRedrawStats: () => void
+      repaintAll: () => void
+    }
   }
 }
 
@@ -108,6 +120,14 @@ function BoardCanvas({ board, awareness, role, identity, onRename }: BoardCanvas
   const initialPresence = useEffectEvent(() => ({ identity, role }))
 
   useEffect(() => {
+    // Development only: `?stress=N` fills an empty Board with N rectangles for performance checks.
+    const stress = import.meta.env.DEV ? Number(new URLSearchParams(window.location.search).get('stress')) : 0
+    if (Number.isInteger(stress) && stress > 0 && board.getShapes().length === 0) {
+      board.createShapes(stressRectangles(stress))
+    }
+  }, [board])
+
+  useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
     const started = initialPresence()
@@ -116,7 +136,15 @@ function BoardCanvas({ board, awareness, role, identity, onRename }: BoardCanvas
     setPresence(created)
     setView(view)
     if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
-      window.__sketchly = { board, selectedIds: () => view.selection.list(), presence: created }
+      window.__sketchly = {
+        board,
+        selectedIds: () => view.selection.list(),
+        camera: () => view.getCamera(),
+        presence: created,
+        redrawStats: () => view.redrawStats(),
+        resetRedrawStats: () => view.resetRedrawStats(),
+        repaintAll: () => view.repaintAll(),
+      }
     }
     return () => {
       setView(null)

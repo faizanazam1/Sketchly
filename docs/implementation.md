@@ -119,6 +119,36 @@ What exists after ticket 02, and where it departs from the text above:
 - Tools live in `frontend/src/tools/`. `registry.ts` lists them, and each one is a `ToolDefinition` with `start(context, point, modifiers)` returning a gesture. Gestures commit once on release. `selectTool.ts` handles move, resize, marquee and shift-click. Selection is local (`tools/selection.ts`).
 - `frontend/src/canvas/BoardView.ts` routes pointer events and holds the selection. `frontend/src/ui/Toolbar.tsx` holds the toolbar and its keyboard shortcuts. The test hook exposes `window.__sketchly.selectedIds()`.
 
+## Implementation status (ticket 08)
+
+- `canvas/Camera.ts`: the camera is local to each `BoardView`. It is never in the Board or Presence. `x, y` is the Board point at the canvas's top-left corner and `zoom` is screen pixels per Board unit (`screen = (board - origin) * zoom`). Zoom is clamped to 0.1 to 8.
+- Input (`canvas/BoardView.ts`):
+  - Ctrl+wheel, including a trackpad pinch (which browsers report as Ctrl+wheel), zooms about the cursor. A plain wheel pans. The wheel is not left to scroll the page.
+  - Space+drag and middle-button drag pan.
+  - Pointers are tracked by `pointerId`. One pointer goes to the active tool, whether mouse, pen or touch. A second pointer during a tool gesture cancels that gesture (no Commit) and switches to pinch: zoom follows the finger spread, and the midpoint pans.
+  - Tools receive Board coordinates. `ToolContext.unitsPerPixel` lets a tool keep screen-sized tolerances: handle reach and hit tolerance are multiplied by it.
+- Overlays (selection outline, resize handles, dashed outlines) are drawn at a constant size in CSS pixels. Shape strokes scale with the zoom.
+- Redraw strategy (`BoardView.draw`, `Renderer.draw`):
+  - `BoardView` keeps the painted bounds of each Shape, as last drawn. Each frame updates only the IDs that may have changed: those reported by the Board, those under the gesture now, and those under it last frame.
+  - The dirty region is the union of the old and new painted bounds of those Shapes and of the old and new overlay, padded by 12 px and snapped outward to device pixels.
+  - Only that rectangle is cleared and repainted. The renderer draws the Shapes that overlap it, in stacking order.
+  - A camera change, a resize, or a dirty region covering more than half the canvas repaints everything. Repaints are batched per `requestAnimationFrame`.
+- `BoardModel` changes (public interface otherwise unchanged):
+  - `getShapes()` caches the sorted list and rebuilds it after any change to the Shapes, local or remote. Before this, `createShape` sorted the whole list for each new Shape, which made bulk creation quadratic.
+  - `createShapes(inputs)` creates several Shapes as one Commit.
+  - `shapesAtPoint(point, tolerance?)` takes an optional tolerance.
+- Test and development hook: `window.__sketchly` also exposes `camera()`, `redrawStats()`, `resetRedrawStats()` and `repaintAll()`. Development builds only: `/board?stress=N#<secret>` fills an empty Board with N rectangles (`src/dev/stress.ts`).
+- Tests:
+  - `src/canvas/Camera.test.ts`: round trips, zoom about a point, clamping, panning.
+  - `e2e/camera.spec.ts`: Ctrl+wheel zoom and drawing after zoom at the right Board coordinates; plain wheel, Space+drag and middle-drag pan; one tab's camera is unaffected by another's; two-finger pinch and pan (CDP touch); a second finger cancels a drawing; touch draws and selects; pen draws.
+  - `e2e/perf.spec.ts`: 10,000 rectangles. It checks that a drag causes no full repaints and draws only a few Shapes, and that the incrementally repainted canvas is pixel-identical to a full repaint.
+- Measured (Chromium, headless, Playwright, `e2e/perf.spec.ts`), 10,000 rectangles, one Shape dragged 200 px in 60 steps:
+  - Drag repaint, after merging tickets 05 and 06: average 0.97 to 1.56 ms over six runs (max 6.3 to 10.2 ms). No full repaints. Shapes drawn per paint: 13. Before that merge (four runs): 0.70 to 1.16 ms.
+  - Full repaint (middle-drag pan), after the merge: average 0.86 to 1.35 ms.
+  - An earlier version rebuilt every Shape's painted bounds each frame. Its drag average was 3.67 ms (max 42 ms). The incremental bookkeeping brought that down to the figures above.
+- With ticket 05 and 06 merged: `paintedBounds()` (`canvas/Renderer.ts`) pads a freehand stroke by its full `strokeSize` (perfect-freehand's outline reaches up to half of that past the points), and rectangles and ellipses by half their stroke width. The freehand draft stroke has its own bounds (`draftBounds`) and dirties its old and new region. Selection hit tolerance for every kind is scaled by `unitsPerPixel`.
+- Known limit: each paint still walks all Shapes to cull them. That is cheap at 10,000 Shapes, but a spatial index would be the next step for much larger Boards.
+
 ## Implementation status (ticket 20)
 
 - Route `/lab` (`frontend/src/pages/LabPage.tsx`), linked from the home page. It never contacts the server.

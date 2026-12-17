@@ -1,7 +1,10 @@
 import type { Box, Point, Shape } from '../board/types'
 import { boxBetween, unionBoxes } from '../board/geometry'
-import { handleAt, resizeBox, scaleBox, type HandleId } from '../canvas/handles'
+import { HANDLE_REACH, handleAt, resizeBox, scaleBox, type HandleId } from '../canvas/handles'
 import { EMPTY_OVERLAY, type Gesture, type Overlay, type ToolContext, type ToolDefinition } from './types'
+
+/** How far from a Shape's box a press still hits it, in CSS pixels. */
+const HIT_TOLERANCE_PX = 4
 
 /** The Shapes selected at press time, with their geometry then. */
 type Starts = ReadonlyMap<string, Box>
@@ -149,11 +152,11 @@ export const selectTool: ToolDefinition<'select'> = {
     const selected = selectedShapes(context)
     if (selected.length > 0 && !modifiers.shift) {
       const bounds = unionBoxes(selected)
-      const handle = handleAt(bounds, point)
+      const handle = handleAt(bounds, point, HANDLE_REACH * context.unitsPerPixel)
       if (handle) return new ResizeGesture(context, point, handle, bounds, snapshot(selected))
     }
 
-    const hit = board.shapesAtPoint(point)[0]
+    const hit = board.shapesAtPoint(point, HIT_TOLERANCE_PX * context.unitsPerPixel)[0]
     if (modifiers.shift) {
       if (!hit) return new MarqueeGesture(context, point, true, selection.list())
       selection.toggle(hit.id)

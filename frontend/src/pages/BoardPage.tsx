@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { BoardView } from '../canvas/BoardView'
+import { Toolbar } from '../ui/Toolbar'
 import { BoardModel } from '../board/BoardModel'
 import { webSocketUrl } from '../api'
 import { WebsocketProvider, type ProviderStatus, type SessionInfo } from '../sync/WebsocketProvider'
@@ -16,7 +17,7 @@ export interface BoardLinks {
 declare global {
   interface Window {
     /** Test hook: present only in development and test builds. */
-    __sketchly?: { board: BoardModel }
+    __sketchly?: { board: BoardModel; selectedIds: () => string[] }
   }
 }
 
@@ -33,6 +34,7 @@ function BoardSession({ secret, links }: { secret: string; links?: BoardLinks })
   const [status, setStatus] = useState<ProviderStatus>('connecting')
   const [session, setSession] = useState<SessionInfo | null>(null)
   const [notFound, setNotFound] = useState(false)
+  const [view, setView] = useState<BoardView | null>(null)
 
   useEffect(() => {
     const board = new BoardModel()
@@ -46,10 +48,12 @@ function BoardSession({ secret, links }: { secret: string; links?: BoardLinks })
     ]
     const canvas = canvasRef.current
     const view = canvas ? new BoardView(canvas, board) : null
+    setView(view)
     if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
-      window.__sketchly = { board }
+      window.__sketchly = { board, selectedIds: () => view?.selection.list() ?? [] }
     }
     return () => {
+      setView(null)
       view?.dispose()
       unsubscribers.forEach((unsubscribe) => unsubscribe())
       provider.destroy()
@@ -71,6 +75,7 @@ function BoardSession({ secret, links }: { secret: string; links?: BoardLinks })
           <a data-testid="owner-link" href={links.owner}>Owner link</a>
         </nav>
       )}
+      {view && <Toolbar view={view} />}
       <canvas
         ref={canvasRef}
         data-testid="board-canvas"

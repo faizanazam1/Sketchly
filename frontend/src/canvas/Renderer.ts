@@ -1,6 +1,20 @@
 import type { Box, Shape } from '../board/types'
+import { HANDLE_SIZE, handlePoints } from './handles'
 
-/** Draws Shapes and an optional in-progress outline. Stateless apart from its context. */
+/** Everything the renderer draws for one frame. The renderer holds no state of its own. */
+export interface Scene {
+  readonly shapes: readonly Shape[]
+  readonly selectedIds: ReadonlySet<string>
+  /** Bounding box of the selection, drawn with resize handles. Null when no selection is shown. */
+  readonly selectionBounds: Box | null
+  /** A dashed outline: a rectangle Preview or a selection box. */
+  readonly outline: Box | null
+}
+
+const SELECTION_COLOR = '#4a7bd0'
+const SELECTION_PADDING = 3
+
+/** Draws Shapes, the selection and an optional dashed outline on a Canvas 2D context. */
 export class Renderer {
   private readonly context: CanvasRenderingContext2D
 
@@ -20,20 +34,17 @@ export class Renderer {
     this.context.setTransform(ratio, 0, 0, ratio, 0, 0)
   }
 
-  draw(shapes: readonly Shape[], preview: Box | null): void {
+  draw(scene: Scene): void {
     const ctx = this.context
     ctx.clearRect(0, 0, this.canvas.clientWidth, this.canvas.clientHeight)
-    for (const shape of shapes) {
+    for (const shape of scene.shapes) {
       if (shape.kind === 'rectangle') this.drawRectangle(shape)
     }
-    if (preview) {
-      ctx.save()
-      ctx.setLineDash([6, 4])
-      ctx.strokeStyle = '#4a7bd0'
-      ctx.lineWidth = 1
-      ctx.strokeRect(preview.x, preview.y, preview.width, preview.height)
-      ctx.restore()
+    for (const shape of scene.shapes) {
+      if (scene.selectedIds.has(shape.id)) this.drawSelectedOutline(shape)
     }
+    if (scene.selectionBounds) this.drawHandles(scene.selectionBounds)
+    if (scene.outline) this.drawDashed(scene.outline)
   }
 
   private drawRectangle(shape: Shape): void {
@@ -45,5 +56,44 @@ export class Renderer {
     ctx.strokeStyle = shape.strokeColor
     ctx.lineWidth = shape.strokeWidth
     ctx.strokeRect(shape.x, shape.y, shape.width, shape.height)
+  }
+
+  private drawSelectedOutline(shape: Shape): void {
+    const ctx = this.context
+    ctx.save()
+    ctx.strokeStyle = SELECTION_COLOR
+    ctx.lineWidth = 1
+    ctx.strokeRect(
+      shape.x - SELECTION_PADDING,
+      shape.y - SELECTION_PADDING,
+      shape.width + SELECTION_PADDING * 2,
+      shape.height + SELECTION_PADDING * 2,
+    )
+    ctx.restore()
+  }
+
+  private drawHandles(bounds: Box): void {
+    const ctx = this.context
+    ctx.save()
+    ctx.strokeStyle = SELECTION_COLOR
+    ctx.lineWidth = 1
+    ctx.strokeRect(bounds.x, bounds.y, bounds.width, bounds.height)
+    ctx.fillStyle = '#ffffff'
+    const half = HANDLE_SIZE / 2
+    for (const point of Object.values(handlePoints(bounds))) {
+      ctx.fillRect(point.x - half, point.y - half, HANDLE_SIZE, HANDLE_SIZE)
+      ctx.strokeRect(point.x - half, point.y - half, HANDLE_SIZE, HANDLE_SIZE)
+    }
+    ctx.restore()
+  }
+
+  private drawDashed(box: Box): void {
+    const ctx = this.context
+    ctx.save()
+    ctx.setLineDash([6, 4])
+    ctx.strokeStyle = SELECTION_COLOR
+    ctx.lineWidth = 1
+    ctx.strokeRect(box.x, box.y, box.width, box.height)
+    ctx.restore()
   }
 }

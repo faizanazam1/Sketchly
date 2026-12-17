@@ -1,19 +1,45 @@
 import type { BoardModel } from '../board/BoardModel'
-import type { Box } from '../board/types'
-import { RectangleTool, type Point } from '../tools/rectangleTool'
-import { Renderer } from './Renderer'
+import { unionBoxes } from '../board/geometry'
+import type { Box, Point, Shape } from '../board/types'
+import { DEFAULT_TOOL, findTool, type ToolId } from '../tools/registry'
+import { Selection } from '../tools/selection'
+import {
+  EMPTY_OVERLAY,
+  type Gesture,
+  type Modifiers,
+  type ToolContext,
+  type ToolDefinition,
+} from '../tools/types'
+import { Renderer, type Scene } from './Renderer'
+
+/** What the toolbar shows. Replaced (not mutated) on every change. */
+export interface ViewState {
+  readonly toolId: ToolId
+  readonly canUndo: boolean
+  readonly canRedo: boolean
+  readonly selectedCount: number
+}
+
+type ViewListener = (state: ViewState) => void
 
 /**
- * Wires one canvas to one Board model: redraws on change notifications and feeds
- * pointer events to the active tool. The camera is identity (no zoom or pan yet).
+ * Wires one canvas to one Board model. It redraws on change notifications, routes pointer events
+ * to the active tool's gesture, and exposes the editing commands the toolbar needs. The camera is
+ * identity (no zoom or pan yet). Selection is local UI state, held here, not in the Board.
  */
 export class BoardView {
+  readonly selection = new Selection()
+
   private readonly renderer: Renderer
-  private readonly tool = new RectangleTool()
-  private readonly unsubscribe: () => void
   private readonly controller = new AbortController()
-  private frame: number | null = null
+  private readonly unsubscribeBoard: () => void
+  private readonly unsubscribeSelection: () => void
   private readonly resizeObserver: ResizeObserver
+  private readonly listeners = new Set<ViewListener>()
+  private frame: number | null = null
+  private toolId: ToolId = DEFAULT_TOOL
+  private gesture: Gesture | null = null
+  private state: ViewState
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -21,7 +47,9 @@ export class BoardView {
   ) {
     this.renderer = new Renderer(canvas)
     this.renderer.resize()
-    this.unsubscribe = board.subscribe(() => this.scheduleDraw())
+    this.state = this.snapshot()
+    this.unsubscribeBoard = board.subscribe(() => this.onBoardChanged())
+    this.unsubscribeSelection = this.selection.subscribe(() => this.publish())
     const signal = this.controller.signal
     canvas.addEventListener('pointerdown', this.onPointerDown, { signal })
     canvas.addEventListener('pointermove', this.onPointerMove, { signal })
@@ -35,24 +63,97 @@ export class BoardView {
     this.scheduleDraw()
   }
 
+  get activeTool(): ToolDefinition {
+    return findTool(this.toolId)
+  }
+
+  /** The current toolbar state. The same object is returned until something changes. */
+  readonly getState = (): ViewState => this.state
+
+  /** Register a listener for toolbar state changes; returns the function that removes it. */
+  readonly subscribe = (listener: ViewListener): (() => void) => {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  chooseTool(id: ToolId): void {
+    if (id === this.toolId) return
+    this.gesture?.cancel()
+    this.gesture = null
+    this.toolId = id
+    this.scheduleDraw()
+    this.publish()
+  }
+
+  undo(): void {
+    this.board.undo()
+  }
+
+  redo(): void {
+    this.board.redo()
+  }
+
+  /** Delete the selected Shapes as one Commit and clear the selection. */
+  deleteSelection(): void {
+    const ids = this.selection.list()
+    if (ids.length === 0) return
+    this.board.deleteShapes(ids)
+    this.selection.clear()
+  }
+
   dispose(): void {
     this.controller.abort()
-    this.unsubscribe()
+    this.unsubscribeBoard()
+    this.unsubscribeSelection()
     this.resizeObserver.disconnect()
+    this.listeners.clear()
     if (this.frame !== null) cancelAnimationFrame(this.frame)
     this.frame = null
+  }
+
+  private onBoardChanged(): void {
+    this.selection.retain((id) => this.board.getShape(id) !== undefined)
+    this.scheduleDraw()
+    this.publish()
+  }
+
+  private snapshot(): ViewState {
+    return {
+      toolId: this.toolId,
+      canUndo: this.board.canUndo(),
+      canRedo: this.board.canRedo(),
+      selectedCount: this.selection.size,
+    }
+  }
+
+  private publish(): void {
+    this.state = this.snapshot()
+    for (const listener of this.listeners) listener(this.state)
   }
 
   private scheduleDraw(): void {
     if (this.frame !== null) return
     this.frame = requestAnimationFrame(() => {
       this.frame = null
-      this.draw(this.tool.preview)
+      this.draw()
     })
   }
 
-  private draw(preview: Box | null): void {
-    this.renderer.draw(this.board.getShapes(), preview)
+  private draw(): void {
+    const overlay = this.gesture?.overlay ?? EMPTY_OVERLAY
+    const shapes = this.board.getShapes().map((shape) => applyGeometry(shape, overlay.geometry.get(shape.id)))
+    const showsSelection = this.activeTool.showsSelection
+    const selectedIds = new Set(showsSelection ? this.selection.list() : [])
+    const selected = shapes.filter((shape) => selectedIds.has(shape.id))
+    const scene: Scene = {
+      shapes,
+      selectedIds,
+      selectionBounds: selected.length > 0 ? unionBoxes(selected) : null,
+      outline: overlay.outline,
+    }
+    this.renderer.draw(scene)
   }
 
   private pointAt(event: PointerEvent): Point {
@@ -60,31 +161,44 @@ export class BoardView {
     return { x: event.clientX - rect.left, y: event.clientY - rect.top }
   }
 
+  private context(): ToolContext {
+    return { board: this.board, selection: this.selection }
+  }
+
   private readonly onPointerDown = (event: PointerEvent): void => {
     if (event.button !== 0) return
     this.canvas.setPointerCapture(event.pointerId)
-    this.tool.begin(this.pointAt(event))
+    const modifiers: Modifiers = { shift: event.shiftKey }
+    this.gesture = this.activeTool.start(this.context(), this.pointAt(event), modifiers)
     this.scheduleDraw()
   }
 
   private readonly onPointerMove = (event: PointerEvent): void => {
     if (!this.canvas.hasPointerCapture(event.pointerId)) return
-    this.tool.move(this.pointAt(event))
+    this.gesture?.move(this.pointAt(event))
     this.scheduleDraw()
   }
 
   private readonly onPointerUp = (event: PointerEvent): void => {
     if (!this.canvas.hasPointerCapture(event.pointerId)) return
     this.canvas.releasePointerCapture(event.pointerId)
-    this.tool.finish(this.board, this.pointAt(event))
+    const gesture = this.gesture
+    this.gesture = null
+    gesture?.release(this.pointAt(event))
     this.scheduleDraw()
+    this.publish()
   }
 
   private readonly onPointerCancel = (event: PointerEvent): void => {
     if (this.canvas.hasPointerCapture(event.pointerId)) {
       this.canvas.releasePointerCapture(event.pointerId)
     }
-    this.tool.cancel()
+    this.gesture?.cancel()
+    this.gesture = null
     this.scheduleDraw()
   }
+}
+
+function applyGeometry(shape: Shape, box: Box | undefined): Shape {
+  return box ? { ...shape, ...box } : shape
 }

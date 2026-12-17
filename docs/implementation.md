@@ -64,6 +64,13 @@ Close codes: `4400` bad/missing auth message, `4404` unknown secret / Board does
 - `board/types.ts` — Shape types (plain readonly objects returned by queries).
 - `sync/WebsocketProvider.ts` — thin provider over y-protocols implementing the WS protocol above; exposes status
   (`connecting|connected|offline`), session info, events for control messages; takes the secret as a constructor argument.
+  Heartbeat (ticket 15): pings every 20 s once the session arrives; no message within 10 s of a ping closes the socket (code 4000) and reconnects.
+  Status is `offline` while waiting to retry and `connecting` while a socket is being opened.
+- `sync/localCopy.ts` — local copies (ticket 15): one IndexedDB database per Board, named `sketchly-board-<sha256(secret) hex>`.
+  A localStorage registry keyed by the same hash holds the link secret, the boardId once a session has been seen, and the
+  Owner secret for the creator. `has`, `open`, `setBoardId`, `recordOwnerSecret`, `getOwnerSecret`, `remove`.
+- `sync/useBoardConnection.ts` — Board page bootstrap: renders from a local copy at once; without one it waits for `/api/health`
+  (`health.ts` `waitForServer`) first. `sync/ConnectionBanner.tsx` shows `connected|connecting|offline`.
 - `canvas/Renderer.ts` — Canvas 2D renderer reading Board model queries (+ Presence later). Camera is local.
 - `tools/` — one module per tool; gestures commit once on pointer release.
 - `pages/HomePage.tsx`, `pages/BoardPage.tsx`, `pages/NotFoundPage.tsx` ("This Board doesn't exist"), later `pages/LabPage.tsx`.

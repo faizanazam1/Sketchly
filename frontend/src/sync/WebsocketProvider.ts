@@ -39,12 +39,18 @@ export interface WebsocketProviderOptions {
   readonly WebSocketImpl?: typeof WebSocket
   readonly minBackoffMs?: number
   readonly maxBackoffMs?: number
+  /** How often the client pings while connected. Default 20 s. */
+  readonly heartbeatIntervalMs?: number
+  /** How long after a ping any message must arrive before the socket is treated as dead. Default 10 s. */
+  readonly heartbeatTimeoutMs?: number
 }
 
 const MESSAGE_SYNC = 0
 const MESSAGE_AWARENESS = 1
 const MIN_TERMINAL_CODE = 4400
 const MAX_TERMINAL_CODE = 4499
+/** Close code the client uses for a socket it gave up on (not a terminal code, so it reconnects). */
+const HEARTBEAT_TIMEOUT_CLOSE_CODE = 4000
 
 type Listener<K extends ProviderEventName> = (payload: ProviderEvents[K]) => void
 type AnyListener = (payload: never) => void
@@ -62,6 +68,8 @@ export class WebsocketProvider {
   private readonly WebSocketImpl: typeof WebSocket
   private readonly minBackoffMs: number
   private readonly maxBackoffMs: number
+  private readonly heartbeatIntervalMs: number
+  private readonly heartbeatTimeoutMs: number
   private readonly listeners = new Map<ProviderEventName, Set<AnyListener>>()
   private socket: WebSocket | null = null
   private session: SessionInfo | null = null
@@ -71,6 +79,8 @@ export class WebsocketProvider {
   private attempts = 0
   private retryTimer: ReturnType<typeof setTimeout> | null = null
   private stopped = false
+  private heartbeatTimer: ReturnType<typeof setInterval> | null = null
+  private pongDeadline: ReturnType<typeof setTimeout> | null = null
 
   constructor(options: WebsocketProviderOptions) {
     this.doc = options.doc
@@ -79,6 +89,8 @@ export class WebsocketProvider {
     this.WebSocketImpl = options.WebSocketImpl ?? WebSocket
     this.minBackoffMs = options.minBackoffMs ?? 500
     this.maxBackoffMs = options.maxBackoffMs ?? 10_000
+    this.heartbeatIntervalMs = options.heartbeatIntervalMs ?? 20_000
+    this.heartbeatTimeoutMs = options.heartbeatTimeoutMs ?? 10_000
     this.doc.on('update', this.handleLocalUpdate)
     this.connect()
   }
@@ -117,6 +129,7 @@ export class WebsocketProvider {
     this.doc.off('update', this.handleLocalUpdate)
     if (this.retryTimer !== null) clearTimeout(this.retryTimer)
     this.retryTimer = null
+    this.stopHeartbeat()
     const socket = this.socket
     this.socket = null
     socket?.close(1000, 'client closed')
@@ -129,6 +142,7 @@ export class WebsocketProvider {
     socket.binaryType = 'arraybuffer'
     this.socket = socket
     this.synced = false
+    this.setStatus('connecting')
     socket.onopen = () => {
       this.attempts = 0
       // Auth first: this is the only thing sent before the session message.
@@ -136,12 +150,14 @@ export class WebsocketProvider {
     }
     socket.onmessage = (event: MessageEvent) => {
       if (this.socket !== socket) return
+      this.noteAlive()
       this.handleMessage(event.data)
     }
     socket.onclose = (event: CloseEvent) => {
       if (this.socket !== socket) return
       this.socket = null
       this.session = null
+      this.stopHeartbeat()
       this.setStatus('offline')
       if (this.stopped) return
       if (event.code >= MIN_TERMINAL_CODE && event.code <= MAX_TERMINAL_CODE) {
@@ -203,10 +219,48 @@ export class WebsocketProvider {
       this.setStatus('connected')
       this.emit('session', this.session)
       this.sendSyncStep1()
+      this.startHeartbeat()
       return
     }
     if (message.type === 'pong') return
     this.emit('control', message as ControlMessage)
+  }
+
+  /** Ping every interval once connected; the first ping starts a timeout that any message cancels. */
+  private startHeartbeat(): void {
+    this.stopHeartbeat()
+    this.heartbeatTimer = setInterval(() => this.sendPing(), this.heartbeatIntervalMs)
+  }
+
+  private stopHeartbeat(): void {
+    if (this.heartbeatTimer !== null) clearInterval(this.heartbeatTimer)
+    this.heartbeatTimer = null
+    this.noteAlive()
+  }
+
+  private sendPing(): void {
+    const socket = this.socket
+    if (!socket || socket.readyState !== this.WebSocketImpl.OPEN) return
+    socket.send(JSON.stringify({ type: 'ping' }))
+    this.pongDeadline ??= setTimeout(() => this.declareDead(), this.heartbeatTimeoutMs)
+  }
+
+  /** Any message from the server proves the connection is alive. */
+  private noteAlive(): void {
+    if (this.pongDeadline !== null) clearTimeout(this.pongDeadline)
+    this.pongDeadline = null
+  }
+
+  /** No message after a ping: close the socket and reconnect as for any dropped connection. */
+  private declareDead(): void {
+    const socket = this.socket
+    if (!socket) return
+    this.stopHeartbeat()
+    this.socket = null
+    this.session = null
+    socket.close(HEARTBEAT_TIMEOUT_CLOSE_CODE, 'heartbeat timeout')
+    this.setStatus('offline')
+    if (!this.stopped) this.scheduleReconnect()
   }
 
   private sendSyncStep1(): void {

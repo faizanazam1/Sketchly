@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { useLocation } from 'react-router-dom'
 import { BoardView } from '../canvas/BoardView'
-import { BoardModel } from '../board/BoardModel'
-import { webSocketUrl } from '../api'
-import { WebsocketProvider, type ProviderStatus, type SessionInfo } from '../sync/WebsocketProvider'
+import type { BoardModel } from '../board/BoardModel'
+import ConnectionBanner from '../sync/ConnectionBanner'
+import { useBoardConnection } from '../sync/useBoardConnection'
 import NotFoundPage from './NotFoundPage'
+import WakingUpScreen from './WakingUpScreen'
 
 /** Links shown once, right after the Board was created. */
 export interface BoardLinks {
@@ -29,41 +30,14 @@ export default function BoardPage() {
 }
 
 function BoardSession({ secret, links }: { secret: string; links?: BoardLinks }) {
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  const [status, setStatus] = useState<ProviderStatus>('connecting')
-  const [session, setSession] = useState<SessionInfo | null>(null)
-  const [notFound, setNotFound] = useState(false)
-
-  useEffect(() => {
-    const board = new BoardModel()
-    const provider = new WebsocketProvider({ url: webSocketUrl(), secret, doc: board.doc })
-    const unsubscribers = [
-      provider.on('status', setStatus),
-      provider.on('session', setSession),
-      provider.on('closed', ({ code }) => {
-        if (code === 4404) setNotFound(true)
-      }),
-    ]
-    const canvas = canvasRef.current
-    const view = canvas ? new BoardView(canvas, board) : null
-    if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
-      window.__sketchly = { board }
-    }
-    return () => {
-      view?.dispose()
-      unsubscribers.forEach((unsubscribe) => unsubscribe())
-      provider.destroy()
-      if (window.__sketchly?.board === board) delete window.__sketchly
-    }
-  }, [secret])
-
-  if (notFound) return <NotFoundPage />
+  const connection = useBoardConnection(secret)
+  if (connection.phase === 'notFound') return <NotFoundPage />
+  if (connection.phase === 'waking') return <WakingUpScreen />
+  if (connection.phase !== 'ready') return null
 
   return (
     <main className="board-page">
-      <p data-testid="connection-status" data-status={status}>
-        {status === 'connected' && session ? `Connected as ${session.role}` : 'Connecting...'}
-      </p>
+      <ConnectionBanner status={connection.status} />
       {links && (
         <nav aria-label="Board links">
           <a data-testid="edit-link" href={links.edit}>Edit link</a>{' '}
@@ -71,11 +45,32 @@ function BoardSession({ secret, links }: { secret: string; links?: BoardLinks })
           <a data-testid="owner-link" href={links.owner}>Owner link</a>
         </nav>
       )}
-      <canvas
-        ref={canvasRef}
-        data-testid="board-canvas"
-        style={{ display: 'block', width: '100%', height: '80vh', touchAction: 'none' }}
-      />
+      <BoardCanvas board={connection.board} />
     </main>
+  )
+}
+
+function BoardCanvas({ board }: { board: BoardModel }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const view = new BoardView(canvas, board)
+    if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
+      window.__sketchly = { board }
+    }
+    return () => {
+      view.dispose()
+      if (window.__sketchly?.board === board) delete window.__sketchly
+    }
+  }, [board])
+
+  return (
+    <canvas
+      ref={canvasRef}
+      data-testid="board-canvas"
+      style={{ display: 'block', width: '100%', height: '80vh', touchAction: 'none' }}
+    />
   )
 }

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { createBoard } from '../api'
 import { apiBaseUrl } from '../config'
 import { fetchHealth, type HealthStatus } from '../health'
+import * as localCopy from '../sync/localCopy'
 
 const STATUS_TEXT: Record<HealthStatus, string> = {
   checking: 'Checking backend...',
@@ -31,6 +32,7 @@ export default function HomePage() {
     setError(null)
     try {
       const board = await createBoard()
+      await localCopy.recordOwnerSecret(board.editSecret, board.ownerSecret)
       const origin = window.location.origin
       const links = {
         edit: `${origin}/board#${board.editSecret}`,

@@ -33,13 +33,36 @@ export interface RectangleShape extends ShapeCommon {
   readonly kind: 'rectangle'
 }
 
+/**
+ * One sampled point of a freehand stroke: `[x, y, pressure]`. Stored relative to the Shape's
+ * x and y, rounded to 0.01, with pressure in 0..1.
+ */
+export type FreehandPoint = readonly [x: number, y: number, pressure: number]
+
+export interface FreehandShape extends ShapeCommon {
+  readonly kind: 'freehand'
+  /** Written once at Commit and never edited. See `board/freehand.ts` for how resizing maps them. */
+  readonly points: readonly FreehandPoint[]
+}
+
 /** Every Shape kind currently understood by the Board model. */
-export type Shape = RectangleShape
+export type Shape = RectangleShape | FreehandShape
 
 export type ShapeKind = Shape['kind']
 
 /** Input for creating a Shape. Style fields default when omitted. */
-export type ShapeInput = { readonly kind: 'rectangle' } & Box & Partial<Style>
+export type ShapeInput = RectangleInput | FreehandInput
+
+export type RectangleInput = { readonly kind: 'rectangle' } & Box & Partial<Style>
+
+/**
+ * Input for a freehand stroke. `points` are absolute Board coordinates with pressure. The Board
+ * model rounds them and derives the Shape's box from them.
+ */
+export type FreehandInput = {
+  readonly kind: 'freehand'
+  readonly points: readonly (readonly [x: number, y: number, pressure: number])[]
+} & Partial<Style>
 
 /** New geometry for one Shape, used by `transformShapes`. */
 export interface BoxChange extends Box {

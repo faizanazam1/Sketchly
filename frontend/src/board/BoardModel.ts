@@ -1,7 +1,24 @@
 import { generateKeyBetween } from 'fractional-indexing'
 import * as Y from 'yjs'
 import { boxContainsPoint, boxesOverlap } from './geometry'
-import type { Box, BoxChange, Point, RectangleShape, Shape, ShapeInput, Style } from './types'
+import {
+  distanceToPolyline,
+  freehandBoardPoints,
+  isFreehandPoint,
+  normalizeFreehand,
+  strokeSize,
+} from './freehand'
+import type {
+  Box,
+  BoxChange,
+  FreehandPoint,
+  FreehandShape,
+  Point,
+  RectangleShape,
+  Shape,
+  ShapeInput,
+  Style,
+} from './types'
 
 /** Extra reach, in Board units, around a Shape's box when hit-testing a pointer. */
 const HIT_TOLERANCE = 4
@@ -24,7 +41,7 @@ type TrackedType = Y.AbstractType<Y.YEvent<any>>
 const TOMBSTONES_KEY = 'deletions'
 const TOMBSTONE_SEPARATOR = '|'
 
-const DEFAULT_STYLE: Style = {
+export const DEFAULT_STYLE: Style = {
   strokeColor: '#1e1e1e',
   fillColor: 'transparent',
   strokeWidth: 2,
@@ -64,22 +81,27 @@ export class BoardModel {
     doc.on('afterTransaction', this.enforceDeletes)
   }
 
-  /** Create a Shape on top of the stack as one Commit. Returns the new Shape's ID. */
+  /**
+   * Create a Shape on top of the stack as one Commit. Returns the new Shape's ID.
+   * A freehand stroke needs at least one finite point; its points are rounded here.
+   */
   createShape(input: ShapeInput): string {
+    const layout = layoutOf(input)
     const id = crypto.randomUUID()
     const order = generateKeyBetween(this.topOrder(), null)
     this.commit(() => {
       const entry = new Y.Map<unknown>()
       this.shapes.set(id, entry)
       entry.set('kind', input.kind)
-      entry.set('x', input.x)
-      entry.set('y', input.y)
-      entry.set('width', input.width)
-      entry.set('height', input.height)
+      entry.set('x', layout.box.x)
+      entry.set('y', layout.box.y)
+      entry.set('width', layout.box.width)
+      entry.set('height', layout.box.height)
       entry.set('strokeColor', input.strokeColor ?? DEFAULT_STYLE.strokeColor)
       entry.set('fillColor', input.fillColor ?? DEFAULT_STYLE.fillColor)
       entry.set('strokeWidth', input.strokeWidth ?? DEFAULT_STYLE.strokeWidth)
       entry.set('order', order)
+      if (layout.points) entry.set('points', layout.points)
     })
     return id
   }
@@ -129,10 +151,13 @@ export class BoardModel {
     })
   }
 
-  /** Shapes whose box (plus a small tolerance) contains the point, topmost first. */
+  /**
+   * Shapes under the point, topmost first. A rectangle is hit inside its box (plus a small
+   * tolerance); a freehand stroke is hit near its outline.
+   */
   shapesAtPoint(point: Point): Shape[] {
     return this.getShapes()
-      .filter((shape) => boxContainsPoint(shape, point, HIT_TOLERANCE))
+      .filter((shape) => isHit(shape, point))
       .reverse()
   }
 
@@ -271,13 +296,50 @@ function compareShapes(a: Shape, b: Shape): number {
   return a.id < b.id ? -1 : 1
 }
 
+/** The stored box and, for freehand, the rounded points. Throws on an input with no usable points. */
+function layoutOf(input: ShapeInput): { box: Box; points?: FreehandPoint[] } {
+  if (input.kind === 'rectangle') {
+    return { box: { x: input.x, y: input.y, width: input.width, height: input.height } }
+  }
+  const normalized = normalizeFreehand(input.points)
+  if (!normalized) throw new Error('A freehand stroke needs at least one finite point')
+  return normalized
+}
+
+function isHit(shape: Shape, point: Point): boolean {
+  if (shape.kind === 'freehand') {
+    return distanceToPolyline(point, freehandBoardPoints(shape)) <= strokeSize(shape.strokeWidth) / 2 + HIT_TOLERANCE
+  }
+  return boxContainsPoint(shape, point, HIT_TOLERANCE)
+}
+
 function readShape(id: string, entry: Y.Map<unknown>): Shape | undefined {
   switch (entry.get('kind')) {
     case 'rectangle':
       return readRectangle(id, entry)
+    case 'freehand':
+      return readFreehand(id, entry)
     default:
       return undefined
   }
+}
+
+function readFreehand(id: string, entry: Y.Map<unknown>): FreehandShape | undefined {
+  const box = readBox(entry)
+  const style = readStyle(entry)
+  const order = entry.get('order')
+  const points = readPoints(entry.get('points'))
+  if (!box || !style || typeof order !== 'string' || !points) return undefined
+  return { id, kind: 'freehand', order, ...box, ...style, points }
+}
+
+/** The valid points of a stored freehand value. Malformed points are skipped; none left means malformed. */
+function readPoints(value: unknown): FreehandPoint[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const points = value
+    .filter(isFreehandPoint)
+    .map((point): FreehandPoint => [point[0], point[1], point[2]])
+  return points.length > 0 ? points : undefined
 }
 
 function readRectangle(id: string, entry: Y.Map<unknown>): RectangleShape | undefined {

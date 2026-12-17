@@ -31,6 +31,8 @@ export type BoardOp =
   | { readonly kind: 'createRectangle'; readonly x: number; readonly y: number; readonly width: number; readonly height: number }
   | { readonly kind: 'undo' }
   | { readonly kind: 'redo' }
+  // --- Ticket 06: freehand ---
+  | { readonly kind: 'createFreehand'; readonly points: readonly (readonly [number, number, number])[] }
 
 /** Interprets a BoardOp against one copy. Add a case when you add an operation arbitrary. */
 export function applyBoardOp(model: BoardModel, op: BoardOp): void {
@@ -43,6 +45,10 @@ export function applyBoardOp(model: BoardModel, op: BoardOp): void {
       return
     case 'redo':
       model.redo()
+      return
+    // --- Ticket 06: freehand ---
+    case 'createFreehand':
+      model.createShape({ kind: 'freehand', points: op.points })
       return
   }
 }
@@ -62,6 +68,18 @@ const BOARD_OP_ARBITRARIES: fc.Arbitrary<BoardOp>[] = [
   }),
   fc.record({ kind: fc.constant('undo' as const) }),
   fc.record({ kind: fc.constant('redo' as const) }),
+  // --- Ticket 06: freehand ---
+  fc.record({
+    kind: fc.constant('createFreehand' as const),
+    points: fc.array(
+      fc.tuple(
+        fc.integer({ min: 0, max: 1000 }),
+        fc.integer({ min: 0, max: 1000 }),
+        fc.integer({ min: 0, max: 100 }).map((hundredths) => hundredths / 100),
+      ),
+      { minLength: 1, maxLength: 8 },
+    ),
+  }),
 ]
 
 /* ---------- Network actions ---------- */

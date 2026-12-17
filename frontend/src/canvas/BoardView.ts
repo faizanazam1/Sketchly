@@ -1,12 +1,13 @@
 import type { BoardModel } from '../board/BoardModel'
 import { unionBoxes } from '../board/geometry'
-import type { Box, Point, Shape } from '../board/types'
+import type { Box, Shape } from '../board/types'
 import { DEFAULT_TOOL, findTool, type ToolId } from '../tools/registry'
 import { Selection } from '../tools/selection'
 import {
   EMPTY_OVERLAY,
   type Gesture,
   type Modifiers,
+  type PointerSample,
   type ToolContext,
   type ToolDefinition,
 } from '../tools/types'
@@ -152,13 +153,16 @@ export class BoardView {
       selectedIds,
       selectionBounds: selected.length > 0 ? unionBoxes(selected) : null,
       outline: overlay.outline,
+      stroke: overlay.stroke ?? null,
     }
     this.renderer.draw(scene)
   }
 
-  private pointAt(event: PointerEvent): Point {
+  private sampleOf(event: PointerEvent): PointerSample {
     const rect = this.canvas.getBoundingClientRect()
-    return { x: event.clientX - rect.left, y: event.clientY - rect.top }
+    // Only pen reports real pressure. Mouse and touch use a constant, and the stroke code simulates pressure.
+    const pressure = event.pointerType === 'pen' ? event.pressure : MOUSE_PRESSURE
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top, pressure }
   }
 
   private context(): ToolContext {
@@ -169,13 +173,19 @@ export class BoardView {
     if (event.button !== 0) return
     this.canvas.setPointerCapture(event.pointerId)
     const modifiers: Modifiers = { shift: event.shiftKey }
-    this.gesture = this.activeTool.start(this.context(), this.pointAt(event), modifiers)
+    this.gesture = this.activeTool.start(this.context(), this.sampleOf(event), modifiers)
     this.scheduleDraw()
   }
 
   private readonly onPointerMove = (event: PointerEvent): void => {
     if (!this.canvas.hasPointerCapture(event.pointerId)) return
-    this.gesture?.move(this.pointAt(event))
+    const gesture = this.gesture
+    if (gesture) {
+      // Coalesced events are the intermediate samples the browser merged into this move.
+      const samples = event.getCoalescedEvents?.() ?? []
+      if (samples.length > 0) for (const sample of samples) gesture.move(this.sampleOf(sample))
+      else gesture.move(this.sampleOf(event))
+    }
     this.scheduleDraw()
   }
 
@@ -184,7 +194,7 @@ export class BoardView {
     this.canvas.releasePointerCapture(event.pointerId)
     const gesture = this.gesture
     this.gesture = null
-    gesture?.release(this.pointAt(event))
+    gesture?.release(this.sampleOf(event))
     this.scheduleDraw()
     this.publish()
   }
@@ -198,6 +208,9 @@ export class BoardView {
     this.scheduleDraw()
   }
 }
+
+/** Pressure reported for mouse and touch, which have none. */
+const MOUSE_PRESSURE = 0.5
 
 function applyGeometry(shape: Shape, box: Box | undefined): Shape {
   return box ? { ...shape, ...box } : shape

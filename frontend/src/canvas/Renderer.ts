@@ -1,5 +1,8 @@
-import type { Box, Shape } from '../board/types'
+import { freehandBoardPoints } from '../board/freehand'
+import type { Box, FreehandPoint, FreehandShape, Shape } from '../board/types'
+import type { StrokeDraft } from '../tools/types'
 import { HANDLE_SIZE, handlePoints } from './handles'
+import { strokePath } from './strokes'
 
 /** Everything the renderer draws for one frame. The renderer holds no state of its own. */
 export interface Scene {
@@ -9,6 +12,8 @@ export interface Scene {
   readonly selectionBounds: Box | null
   /** A dashed outline: a rectangle Preview or a selection box. */
   readonly outline: Box | null
+  /** A freehand stroke still being drawn. */
+  readonly stroke?: StrokeDraft | null
 }
 
 const SELECTION_COLOR = '#4a7bd0'
@@ -39,12 +44,27 @@ export class Renderer {
     ctx.clearRect(0, 0, this.canvas.clientWidth, this.canvas.clientHeight)
     for (const shape of scene.shapes) {
       if (shape.kind === 'rectangle') this.drawRectangle(shape)
+      else if (shape.kind === 'freehand') this.drawFreehand(shape)
     }
+    if (scene.stroke) this.fillStroke(scene.stroke.points, scene.stroke.strokeColor, scene.stroke.strokeWidth, false)
     for (const shape of scene.shapes) {
       if (scene.selectedIds.has(shape.id)) this.drawSelectedOutline(shape)
     }
     if (scene.selectionBounds) this.drawHandles(scene.selectionBounds)
     if (scene.outline) this.drawDashed(scene.outline)
+  }
+
+  /** A stroke is filled with its stroke colour; it has no fill of its own. */
+  private drawFreehand(shape: FreehandShape): void {
+    this.fillStroke(freehandBoardPoints(shape), shape.strokeColor, shape.strokeWidth, true)
+  }
+
+  private fillStroke(points: readonly FreehandPoint[], color: string, strokeWidth: number, complete: boolean): void {
+    const ctx = this.context
+    ctx.save()
+    ctx.fillStyle = color
+    ctx.fill(strokePath(points, strokeWidth, complete))
+    ctx.restore()
   }
 
   private drawRectangle(shape: Shape): void {

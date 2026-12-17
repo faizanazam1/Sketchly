@@ -1,5 +1,5 @@
 import type { BoardModel } from '../board/BoardModel'
-import type { Box, Point } from '../board/types'
+import type { Box, FreehandPoint, Point } from '../board/types'
 import type { Selection } from './selection'
 
 /** What a tool may use: the Board (for queries and Commits) and the local selection. */
@@ -12,6 +12,18 @@ export interface Modifiers {
   readonly shift: boolean
 }
 
+/** A pointer position in Board coordinates, with pen pressure (0..1). Mouse and touch report 0.5. */
+export interface PointerSample extends Point {
+  readonly pressure: number
+}
+
+/** A stroke being drawn, in Board coordinates (absolute points). Local only; never written. */
+export interface StrokeDraft {
+  readonly points: readonly FreehandPoint[]
+  readonly strokeColor: string
+  readonly strokeWidth: number
+}
+
 /**
  * Local, uncommitted geometry shown while a gesture is in progress. Shapes listed in
  * `geometry` are drawn there instead of at their Board geometry.
@@ -20,6 +32,8 @@ export interface Overlay {
   readonly geometry: ReadonlyMap<string, Box>
   /** A dashed outline: a rectangle Preview or a selection box. */
   readonly outline: Box | null
+  /** A freehand stroke still being drawn. */
+  readonly stroke?: StrokeDraft
 }
 
 export const EMPTY_OVERLAY: Overlay = { geometry: new Map(), outline: null }
@@ -29,8 +43,8 @@ export const EMPTY_OVERLAY: Overlay = { geometry: new Map(), outline: null }
  * one Commit. `cancel` drops the gesture without committing.
  */
 export interface Gesture {
-  move(point: Point): void
-  release(point: Point): void
+  move(point: PointerSample): void
+  release(point: PointerSample): void
   cancel(): void
   readonly overlay: Overlay
 }
@@ -46,5 +60,5 @@ export interface ToolDefinition<Id extends string = string> {
   readonly shortcut: string
   /** Whether the tool shows the selection outline and resize handles. */
   readonly showsSelection: boolean
-  start(context: ToolContext, point: Point, modifiers: Modifiers): Gesture | null
+  start(context: ToolContext, point: PointerSample, modifiers: Modifiers): Gesture | null
 }

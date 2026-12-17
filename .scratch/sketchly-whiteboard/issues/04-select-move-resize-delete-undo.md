@@ -11,7 +11,7 @@
 - [x] Delete removes the selected Shapes
 - [x] Undo/redo affect only this Participant's Commits; a Shape deleted by someone else stays deleted after undo
 - [x] Example tests at the Board model seam: concurrent recolour and move both survive; a drag released after a concurrent delete is dropped
-- [ ] The convergence property test also asserts no Shape deleted by anyone reappears, and that undo touches only the undoing Participant's Commits
+- [x] The convergence property test also asserts no Shape deleted by anyone reappears, and that undo touches only the undoing Participant's Commits
 - [x] Playwright: a move in tab A shows in tab B
 
 ## Comments
@@ -26,3 +26,10 @@ Implementation note (builder, ticket 04):
 - Tests: Board model (`BoardModel.test.ts`), handle geometry (`canvas/handles.test.ts`), Playwright (`e2e/board.spec.ts`: move, delete, box selection with shift-click, resize, undo).
 - Not done: the convergence-property criteria (no resurrected Shape, undo touching only own Commits in generated runs) are left unticked for the lead, to be added with the ticket 03 convergence test.
 - Caveat: `fingerprint()` compares encoded bytes. Two copies can hold identical Shapes and state vectors but encode differently (verified after moves and undos), so byte fingerprints can report false divergence. The convergence tests should compare decoded state, or the fingerprint should be made canonical.
+
+Follow-up (builder, ticket 04 convergence criterion), `frontend/src/board/convergence.test.ts`:
+- Operations added to the extension point: `transformShapes`, `updateShapes` (stroke/fill colour, stroke width), `deleteShapes`. Targets come from the Shapes the copy lists now, from every Shape ID created in the scenario (so deleted ones are included), or from IDs that never existed. Each op kind is weighted.
+- No resurrection: each effective delete is recorded with its Participant's count of undo/redo steps. After heal and after settle, a Shape whose delete is still in effect must be absent. A delete counts only while its Participant has taken no undo or redo step since (conservative: the delete's tombstone is still in place). A concurrent delete race step (two copies delete the same Shapes before any delivery, then optionally an undo) makes the risky case frequent.
+- Undo isolation (separate property, its own replay variables `ISOLATION_SEED`/`ISOLATION_PATH`): A and B work on disjoint Shapes, B's Shapes are snapshotted after a sync, then A undoes until it cannot. Every copy must then list exactly B's snapshot, and no Shape A created remains.
+- Mutation checks (not committed): with tombstone writing removed, the convergence property failed in 5 of 5 runs; with the enforcer disabled, it failed in 5 of 5 runs. With undo tracking nothing, the isolation property failed.
+- Default is now 1000 runs per property (about 1.4 s for the file).

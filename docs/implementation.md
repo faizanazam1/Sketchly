@@ -165,3 +165,11 @@ What exists after ticket 02, and where it departs from the text above:
 - `tools/boxDrawingTool.ts` builds the Rectangle and Ellipse tools. `ToolContext.newShapeStyle` carries the style last chosen in the Style panel into new Shapes.
 - `ui/StylePanel.tsx` is shown while Shapes are selected. Its height is always reserved so that the canvas does not move during a gesture.
 - Stacking shortcuts (Toolbar): Ctrl/Cmd+Shift+] brings to front and Ctrl/Cmd+Shift+[ sends to back. Plain ] and [ do the same.
+
+## Implementation status (ticket 12)
+
+- Arrow kind `arrow`: `start` and `end` are separate keys holding `{type:'free',x,y}` or `{type:'bound',shapeId,ax,ay,x,y}`. Queries return ends `{x,y,attached,shapeId?}` resolved at query time (`board/arrows.ts`).
+- Commands: `createArrow`, `setArrowEnd`. Moving or resizing an arrow detaches its bound ends unless the target moves in the same Commit. A Commit to a target refreshes the stored last position of bindings to it.
+- Arrows cannot be bound targets. Any Commit touching an arrow turns its dangling bindings into free points.
+- `subscribe` reports arrows bound to a changed Shape as changed too.
+- Tool `A` (`tools/arrowTool.ts`). The select tool drags an end of a single selected arrow (`tools/selectTool.ts`).

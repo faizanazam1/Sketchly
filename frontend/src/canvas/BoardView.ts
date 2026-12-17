@@ -1,7 +1,7 @@
 import { DEFAULT_STYLE, type BoardModel } from '../board/BoardModel'
 import { boxOfPoints, mapPoint } from '../board/arrows'
 import { inflate, unionBoxes } from '../board/geometry'
-import type { ArrowShape, Box, Point, Shape, Style } from '../board/types'
+import type { ArrowShape, Box, Point, Shape, ShapeKind, ShapeProps, Style } from '../board/types'
 import { DEFAULT_TOOL, findTool, type ToolId } from '../tools/registry'
 import { Selection } from '../tools/selection'
 import {
@@ -22,6 +22,7 @@ import {
   screenToBoard,
 } from './Camera'
 import { Renderer, type Scene, arrowHeadSize, draftBounds, paintedBounds } from './Renderer'
+import { TextEditor } from './TextEditor'
 
 /** What the toolbar shows. Replaced (not mutated) on every change. */
 export interface ViewState {
@@ -31,6 +32,12 @@ export interface ViewState {
   readonly selectedCount: number
   /** Style of the first selected Shape, or null when nothing is selected. */
   readonly selectedStyle: Style | null
+  /** Kind of the first selected Shape, or null when nothing is selected. */
+  readonly selectedKind: ShapeKind | null
+  /** Font size of the first selected Shape when it is text or a sticky note, else null. */
+  readonly selectedFontSize: number | null
+  /** Colour of the first selected Shape when it is a sticky note, else null. */
+  readonly selectedStickyColor: string | null
 }
 
 /** Timings and counts of repaints since the last reset. Read by the development test hook. */
@@ -99,7 +106,8 @@ export class BoardView {
   private gesture: Gesture | null = null
   private state: ViewState
   /** The last style chosen in the Style panel; applied to new Shapes. Empty means Board defaults. */
-  private newShapeStyle: Partial<Style> = {}
+  private newShapeStyle: ShapeProps = {}
+  private editor: TextEditor | null = null
 
   /**
    * Repaint bookkeeping. `paintedBounds` holds each Shape's painted box in Board units, as last
@@ -134,6 +142,7 @@ export class BoardView {
     canvas.addEventListener('pointercancel', this.onPointerCancel, { signal })
     canvas.addEventListener('wheel', this.onWheel, { signal, passive: false })
     canvas.addEventListener('mousedown', preventMiddleButtonScroll, { signal })
+    canvas.addEventListener('dblclick', this.onDoubleClick, { signal })
     window.addEventListener('keydown', this.onKeyDown, { signal })
     window.addEventListener('keyup', this.onKeyUp, { signal })
     window.addEventListener('blur', this.onBlur, { signal })
@@ -182,7 +191,7 @@ export class BoardView {
   }
 
   /** Set style properties on the selection as one Commit, and make them the style of new Shapes. */
-  applyStyle(props: Partial<Style>): void {
+  applyStyle(props: ShapeProps): void {
     this.newShapeStyle = { ...this.newShapeStyle, ...props }
     this.board.updateShapes(this.selection.list(), props)
   }
@@ -220,7 +229,41 @@ export class BoardView {
     this.selection.clear()
   }
 
+  /**
+   * Open the text editor on a text or sticky Shape, replacing any editor already open. Ignored for
+   * other kinds.
+   */
+  beginEditing(id: string): void {
+    const shape = this.board.getShape(id)
+    if (!shape || (shape.kind !== 'text' && shape.kind !== 'sticky')) return
+    this.endEditing()
+    // The Shape's text is hidden on the canvas while it is edited, so its region is repainted.
+    this.changedIds.add(id)
+    this.editor = new TextEditor(this.board, id, this, this.canvas.parentElement ?? this.canvas, () => {
+      this.editor = null
+      // Its text comes back on the canvas once the editor is gone.
+      this.changedIds.add(id)
+      this.scheduleDraw()
+    })
+    this.scheduleDraw()
+  }
+
+  endEditing(): void {
+    this.editor?.close()
+  }
+
+  /** A Board-space box in CSS pixels relative to the canvas, through the camera. */
+  boardToScreenBox(box: Box): Box {
+    return boardBoxToScreen(this.camera.state, box)
+  }
+
+  /** CSS pixels per Board unit at the current zoom. */
+  screenScale(): number {
+    return this.camera.state.zoom
+  }
+
   dispose(): void {
+    this.endEditing()
     this.controller.abort()
     this.unsubscribeBoard()
     this.unsubscribeSelection()
@@ -246,6 +289,9 @@ export class BoardView {
       canRedo: this.board.canRedo(),
       selectedCount: this.selection.size,
       selectedStyle: shape ? styleOf(shape) : null,
+      selectedKind: shape?.kind ?? null,
+      selectedFontSize: shape?.kind === 'text' || shape?.kind === 'sticky' ? shape.fontSize : null,
+      selectedStickyColor: shape?.kind === 'sticky' ? shape.stickyColor : null,
     }
   }
 
@@ -285,7 +331,10 @@ export class BoardView {
       stroke: overlay.stroke ?? null,
       highlightId: overlay.highlightId ?? null,
       arrowDraft: overlay.arrowPreview?.id === null ? overlay.arrowPreview : null,
+      editingId: this.editor?.shapeId ?? null,
     }
+    // The text box follows the camera and the Shape's box, so it is placed on every paint.
+    this.editor?.position()
     const overlayBox = overlayRegion(scene, selected)
     if (!sameOptionalBox(overlayBox, this.paintedOverlay)) {
       if (this.paintedOverlay) dirty.push(this.paintedOverlay)
@@ -388,13 +437,22 @@ export class BoardView {
       board: this.board,
       selection: this.selection,
       newShapeStyle: this.newShapeStyle,
+      edit: (id) => this.beginEditing(id),
       unitsPerPixel: this.camera.unitsPerPixel,
     }
+  }
+
+  /** With the select tool, double-clicking a text or sticky Shape opens its editor. */
+  private readonly onDoubleClick = (event: MouseEvent): void => {
+    if (this.toolId !== 'select') return
+    const hit = this.board.shapesAtPoint(screenToBoard(this.camera.state, this.pointAt(event)))[0]
+    if (hit) this.beginEditing(hit.id)
   }
 
   private readonly onPointerDown = (event: PointerEvent): void => {
     if (this.pointers.has(event.pointerId)) return
     if (event.button !== 0 && event.button !== 1) return
+    this.endEditing()
     const point = this.pointAt(event)
     this.pointers.set(event.pointerId, point)
     this.canvas.setPointerCapture(event.pointerId)

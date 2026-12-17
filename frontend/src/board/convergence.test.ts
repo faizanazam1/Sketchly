@@ -78,6 +78,12 @@ export type BoardOp =
   | { readonly kind: 'createArrow'; readonly start: EndSpec; readonly end: EndSpec }
   | { readonly kind: 'setArrowEnd'; readonly arrowPick: number; readonly which: 'start' | 'end'; readonly end: EndSpec }
 
+  // --- Ticket 07: text and sticky notes. `index` and `length` are clamped to the text on each copy. ---
+  | { readonly kind: 'createText'; readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+  | { readonly kind: 'createSticky'; readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+  | { readonly kind: 'insertText'; readonly target: Target; readonly index: number; readonly text: string }
+  | { readonly kind: 'deleteText'; readonly target: Target; readonly index: number; readonly length: number }
+
 /** One arrow end to write: free at (x, y), or bound to a target at the attach point (ax, ay) with (x, y) as fallback. */
 export interface EndSpec {
   readonly bound: boolean
@@ -173,6 +179,19 @@ export function applyBoardOp(model: BoardModel, op: BoardOp, ctx: OpContext): re
       model.setArrowEnd(arrows[op.arrowPick % arrows.length].id, op.which, endOf(model, op.end, ctx))
       return []
     }
+    // --- Ticket 07: text and sticky notes ---
+    case 'createText':
+      ctx.createdIds.push(model.createShape({ kind: 'text', x: op.x, y: op.y, width: op.width, height: op.height }))
+      return []
+    case 'createSticky':
+      ctx.createdIds.push(model.createShape({ kind: 'sticky', x: op.x, y: op.y, width: op.width, height: op.height }))
+      return []
+    case 'insertText':
+      for (const id of resolveTarget(model, op.target, ctx)) model.insertText(id, op.index, op.text)
+      return []
+    case 'deleteText':
+      for (const id of resolveTarget(model, op.target, ctx)) model.deleteText(id, op.index, op.length)
+      return []
   }
 }
 
@@ -283,6 +302,33 @@ const BOARD_OP_ARBITRARIES: (readonly [number, fc.Arbitrary<BoardOp>])[] = [
     arrowPick: fc.nat({ max: 20 }),
     which: fc.constantFrom('start' as const, 'end' as const),
     end: endSpecArbitrary(VISIBLE_HISTORY_GHOST),
+  })],
+  // --- Ticket 07: text and sticky notes ---
+  [1, fc.record({
+    kind: fc.constant('createText' as const),
+    x: fc.integer({ min: 0, max: 1000 }),
+    y: fc.integer({ min: 0, max: 1000 }),
+    width: fc.integer({ min: 1, max: 300 }),
+    height: fc.integer({ min: 1, max: 300 }),
+  })],
+  [2, fc.record({
+    kind: fc.constant('createSticky' as const),
+    x: fc.integer({ min: 0, max: 1000 }),
+    y: fc.integer({ min: 0, max: 1000 }),
+    width: fc.integer({ min: 1, max: 300 }),
+    height: fc.integer({ min: 1, max: 300 }),
+  })],
+  [3, fc.record({
+    kind: fc.constant('insertText' as const),
+    target: targetArbitrary(fc.constantFrom<TargetSource>('visible', 'visible', 'history', 'ghost')),
+    index: fc.nat({ max: 20 }),
+    text: fc.stringMatching(/^[a-z]{1,3}$/),
+  })],
+  [2, fc.record({
+    kind: fc.constant('deleteText' as const),
+    target: targetArbitrary(fc.constantFrom<TargetSource>('visible', 'visible', 'history', 'ghost')),
+    index: fc.nat({ max: 20 }),
+    length: fc.nat({ max: 3 }),
   })],
 ]
 

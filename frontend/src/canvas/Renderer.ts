@@ -1,10 +1,11 @@
 import { DEFAULT_STYLE } from '../board/BoardModel'
 import { freehandBoardPoints, strokeSize } from '../board/freehand'
 import { boxesOverlap, inflate } from '../board/geometry'
-import type { ArrowShape, Box, FreehandPoint, FreehandShape, Point, Shape } from '../board/types'
+import type { ArrowShape, Box, FreehandPoint, FreehandShape, Point, Shape, StickyShape, TextShape } from '../board/types'
 import type { StrokeDraft } from '../tools/types'
 import { type CameraState, screenBoxToBoard } from './Camera'
 import { HANDLE_SIZE, handlePoints } from './handles'
+import { lineHeightOf, TEXT_PADDING, textHeightUpperBound, wrapText } from './textLayout'
 import { strokePath } from './strokes'
 
 /** Everything the renderer draws for one frame. The renderer holds no state of its own. */
@@ -21,6 +22,8 @@ export interface Scene {
   readonly highlightId?: string | null
   /** An arrow being drawn, not yet a Shape. */
   readonly arrowDraft?: { readonly start: Point; readonly end: Point } | null
+  /** The text or sticky Shape being edited in the HTML text box. Its text is not drawn here. */
+  readonly editingId?: string | null
 }
 
 /** Where the scene is painted: the camera, and the screen rectangle (CSS pixels) to repaint. */
@@ -50,6 +53,11 @@ const CULL_SLACK_PX = 2
 export function paintedBounds(shape: Shape): Box {
   if (shape.kind === 'freehand') return inflate(shape, strokeSize(shape.strokeWidth))
   if (shape.kind === 'arrow') return inflate(shape, arrowHeadSize(shape.strokeWidth) + shape.strokeWidth / 2)
+  if (shape.kind === 'text' || shape.kind === 'sticky') {
+    // Text wraps and can run past the box's height, so the bounds take the text's upper bound.
+    const height = Math.max(shape.height, textHeightUpperBound(shape.text, shape.width, shape.fontSize))
+    return inflate({ x: shape.x, y: shape.y, width: shape.width, height }, 1)
+  }
   const half = shape.strokeWidth / 2
   return {
     x: shape.x - half,
@@ -129,7 +137,7 @@ export class Renderer {
     for (const shape of scene.shapes) {
       if (!boxesOverlap(paintedBounds(shape), region)) continue
       drawn += 1
-      this.drawShape(shape)
+      this.drawShape(shape, scene.editingId ?? null)
     }
     if (scene.stroke) {
       const bounds = draftBounds(scene.stroke)
@@ -159,7 +167,7 @@ export class Renderer {
   }
 
   /** One Shape in its kind's drawing. Add a kind by adding a case here and a draw method. */
-  private drawShape(shape: Shape): void {
+  private drawShape(shape: Shape, editingId: string | null): void {
     switch (shape.kind) {
       case 'rectangle':
         this.drawRectangle(shape)
@@ -172,6 +180,13 @@ export class Renderer {
         break
       case 'arrow':
         this.drawArrow(shape.start, shape.end, shape.strokeColor, shape.strokeWidth)
+        break
+      case 'text':
+        // The HTML text box shows the text while it is edited, so it is not drawn here.
+        if (shape.id !== editingId) this.drawWrappedText(shape)
+        break
+      case 'sticky':
+        this.drawSticky(shape, shape.id === editingId)
         break
     }
   }
@@ -223,6 +238,32 @@ export class Renderer {
     ctx.strokeStyle = SELECTION_COLOR
     ctx.lineWidth = 2 * unit
     ctx.strokeRect(shape.x - pad, shape.y - pad, shape.width + pad * 2, shape.height + pad * 2)
+    ctx.restore()
+  }
+
+  /** A sticky note is a coloured square with its text on top. */
+  private drawSticky(shape: StickyShape, hidden: boolean): void {
+    const ctx = this.context
+    ctx.fillStyle = shape.stickyColor
+    ctx.fillRect(shape.x, shape.y, shape.width, shape.height)
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.15)'
+    ctx.lineWidth = 1
+    ctx.strokeRect(shape.x, shape.y, shape.width, shape.height)
+    if (!hidden) this.drawWrappedText(shape)
+  }
+
+  /** Text in the stroke colour, wrapped to the box width. Board units, under the camera transform. */
+  private drawWrappedText(shape: TextShape | StickyShape): void {
+    const ctx = this.context
+    ctx.save()
+    ctx.font = `${shape.fontSize}px sans-serif`
+    ctx.fillStyle = shape.strokeColor
+    ctx.textBaseline = 'top'
+    const lineHeight = lineHeightOf(shape.fontSize)
+    const lines = wrapText(shape.text, Math.max(0, shape.width - 2 * TEXT_PADDING), (line) => ctx.measureText(line).width)
+    lines.forEach((line, i) => {
+      ctx.fillText(line, shape.x + TEXT_PADDING, shape.y + TEXT_PADDING + i * lineHeight)
+    })
     ctx.restore()
   }
 

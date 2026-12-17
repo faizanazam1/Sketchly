@@ -173,3 +173,13 @@ What exists after ticket 02, and where it departs from the text above:
 - Arrows cannot be bound targets. Any Commit touching an arrow turns its dangling bindings into free points.
 - `subscribe` reports arrows bound to a changed Shape as changed too.
 - Tool `A` (`tools/arrowTool.ts`). The select tool drags an end of a single selected arrow (`tools/selectTool.ts`).
+
+## Implementation status (ticket 07)
+
+- Text and sticky Shapes (`kind: 'text'` and `kind: 'sticky'`) carry `fontSize`, and sticky notes also carry `stickyColor`. Their text is a `Y.Text` under key `text` in the Shape's map. Queries return it as a plain string.
+- Board model adds `insertText(id, index, str)` and `deleteText(id, index, length)`, one Commit each. Edits to a Shape that is gone are dropped. `updateShapes` takes `fontSize` and `stickyColor`.
+- Tools: `frontend/src/tools/textTool.ts` (T) and `stickyTool.ts` (S), built on `tools/placement.ts`. `ToolContext.edit(id)` opens the editor.
+- `frontend/src/canvas/TextEditor.ts` is the HTML text box, positioned by `BoardView.boardToScreenBox` (identity until the camera ticket). `canvas/textEdit.ts` has the input diff and caret mapping, and `canvas/textLayout.ts` the wrapping.
+- The page wraps the canvas in a relative `div` so the text box can be positioned over it.
+- Tests: `frontend/src/board/text.test.ts`, the text operations in `convergence.test.ts`, and `frontend/e2e/text.spec.ts`.
+

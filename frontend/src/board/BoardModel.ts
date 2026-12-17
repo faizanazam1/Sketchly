@@ -26,9 +26,12 @@ import type {
   FreehandPoint,
   FreehandShape,
   Point,
-  Shape,
   ShapeInput,
+  ShapeProps,
+  Shape,
   Style,
+  StickyShape,
+  TextShape,
 } from './types'
 
 /** Input for creating an arrow. Bound ends give the target ID and attach point; see `board/arrows.ts`. */
@@ -66,6 +69,9 @@ export const DEFAULT_STYLE: Style = {
   fillColor: 'transparent',
   strokeWidth: 2,
 }
+
+export const DEFAULT_FONT_SIZE = 20
+export const DEFAULT_STICKY_COLOR = '#ffec99'
 
 /**
  * The only code that reads or writes a Board's Yjs document.
@@ -141,6 +147,11 @@ export class BoardModel {
         entry.set('strokeWidth', input.strokeWidth ?? DEFAULT_STYLE.strokeWidth)
         entry.set('order', shapeOrder)
         if (layout.points) entry.set('points', layout.points)
+        if (input.kind === 'text' || input.kind === 'sticky') {
+          entry.set('fontSize', input.fontSize ?? DEFAULT_FONT_SIZE)
+          entry.set('text', new Y.Text())
+        }
+        if (input.kind === 'sticky') entry.set('stickyColor', input.stickyColor ?? DEFAULT_STICKY_COLOR)
       }
     })
     return entries.map((entry) => entry.id)
@@ -178,20 +189,68 @@ export class BoardModel {
     })
   }
 
-  /** Set style properties on several Shapes as one Commit. Missing Shapes are skipped. */
-  updateShapes(ids: readonly string[], props: Partial<Style>): void {
-    const live = ids.filter((id) => this.getShape(id) !== undefined)
-    if (live.length === 0 || Object.keys(props).length === 0) return
+  /**
+   * Set style properties on several Shapes as one Commit. Missing Shapes are skipped. A property
+   * a Shape's kind does not have (font size on a rectangle) is skipped for that Shape.
+   */
+  updateShapes(ids: readonly string[], props: ShapeProps): void {
+    const targets = ids.flatMap((id) => {
+      const shape = this.getShape(id)
+      const entry = shape ? this.entryOf(id) : undefined
+      return shape && entry ? [{ kind: shape.kind, entry }] : []
+    })
+    const entries = Object.entries(props).filter(
+      (pair): pair is [string, string | number] => isStorableProp(pair[1]),
+    )
+    if (targets.length === 0 || entries.length === 0) return
     this.commit(() => {
-      for (const id of live) {
-        const entry = this.entryOf(id)
-        if (!entry) continue
-        for (const [key, value] of Object.entries(props)) {
-          if (value !== undefined) entry.set(key, value)
+      for (const { kind, entry } of targets) {
+        for (const [key, value] of entries) {
+          if (appliesTo(kind, key)) entry.set(key, value)
         }
       }
-      this.settleDanglingEnds(live)
+      this.settleDanglingEnds(ids)
     })
+  }
+
+  /**
+   * Insert text into a text or sticky Shape as one Commit (one keystroke or paste). `index` is a
+   * position in UTF-16 code units, clamped to the text. Dropped if the Shape is gone.
+   */
+  insertText(id: string, index: number, text: string): void {
+    const shared = this.sharedTextOf(id)
+    if (!shared || text.length === 0 || !Number.isFinite(index)) return
+    const at = clampIndex(index, shared.length)
+    this.commit(() => shared.insert(at, text))
+  }
+
+  /**
+   * Replace `deleteLength` code units at `index` with `insert`, as one Commit (one undo step), so
+   * a keystroke over a selection is a single step. Clamped to the text. Dropped if the Shape is gone.
+   */
+  replaceText(id: string, index: number, deleteLength: number, insert: string): void {
+    const shared = this.sharedTextOf(id)
+    if (!shared || !Number.isFinite(index) || !Number.isFinite(deleteLength)) return
+    const at = clampIndex(index, shared.length)
+    const count = Math.min(Math.max(0, Math.floor(deleteLength)), shared.length - at)
+    if (count === 0 && insert.length === 0) return
+    this.commit(() => {
+      if (count > 0) shared.delete(at, count)
+      if (insert.length > 0) shared.insert(at, insert)
+    })
+  }
+
+  /**
+   * Delete `length` code units of text starting at `index` as one Commit. Clamped to the text.
+   * Dropped if the Shape is gone.
+   */
+  deleteText(id: string, index: number, length: number): void {
+    const shared = this.sharedTextOf(id)
+    if (!shared || !Number.isFinite(index) || !Number.isFinite(length)) return
+    const at = clampIndex(index, shared.length)
+    const count = Math.min(Math.max(0, Math.floor(length)), shared.length - at)
+    if (count === 0) return
+    this.commit(() => shared.delete(at, count))
   }
 
   /**
@@ -358,6 +417,14 @@ export class BoardModel {
 
   private commit(change: () => void): void {
     this.doc.transact(change, this.origin)
+  }
+
+  /** The shared text of a live text or sticky Shape, if the ID maps to one. */
+  private sharedTextOf(id: string): Y.Text | undefined {
+    const shape = this.getShape(id)
+    if (!shape || (shape.kind !== 'text' && shape.kind !== 'sticky')) return undefined
+    const text = this.entryOf(id)?.get('text')
+    return text instanceof Y.Text ? text : undefined
   }
 
   /** The Shape's Yjs entry, if the ID maps to a valid Shape right now. */
@@ -557,6 +624,22 @@ function layoutOf(input: ShapeInput): { box: Box; points?: FreehandPoint[] } {
   return normalized
 }
 
+/** Whether a property value can be stored: finite numbers and strings. */
+function isStorableProp(value: unknown): value is string | number {
+  return typeof value === 'number' ? Number.isFinite(value) : typeof value === 'string'
+}
+
+/** Which kinds a stored property applies to. Style properties apply to every kind. */
+function appliesTo(kind: Shape['kind'], key: string): boolean {
+  if (key === 'fontSize') return kind === 'text' || kind === 'sticky'
+  if (key === 'stickyColor') return kind === 'sticky'
+  return true
+}
+
+function clampIndex(index: number, length: number): number {
+  return Math.min(Math.max(0, Math.floor(index)), length)
+}
+
 function isHit(shape: Shape, point: Point, tolerance: number): boolean {
   if (shape.kind === 'arrow') {
     return distanceToSegment(point, shape.start, shape.end) <= shape.strokeWidth / 2 + tolerance
@@ -621,9 +704,41 @@ function readShape(id: string, entry: Y.Map<unknown>): Shape | undefined {
       return readBoxShape(id, entry, 'ellipse')
     case 'freehand':
       return readFreehand(id, entry)
+    case 'text':
+      return readTextShape(id, entry)
+    case 'sticky':
+      return readStickyShape(id, entry)
     default:
       return undefined
   }
+}
+
+/** The shared text of a text or sticky entry as a string. Undefined if the value is not a Y.Text. */
+function readSharedText(entry: Y.Map<unknown>): string | undefined {
+  const text = entry.get('text')
+  return text instanceof Y.Text ? text.toString() : undefined
+}
+
+function readTextShape(id: string, entry: Y.Map<unknown>): TextShape | undefined {
+  const box = readBox(entry)
+  const style = readStyle(entry)
+  const order = entry.get('order')
+  const fontSize = entry.get('fontSize')
+  const text = readSharedText(entry)
+  if (!box || !style || typeof order !== 'string' || !isFiniteNumber(fontSize) || text === undefined) return undefined
+  return { id, kind: 'text', order, ...box, ...style, fontSize, text }
+}
+
+function readStickyShape(id: string, entry: Y.Map<unknown>): StickyShape | undefined {
+  const box = readBox(entry)
+  const style = readStyle(entry)
+  const order = entry.get('order')
+  const fontSize = entry.get('fontSize')
+  const stickyColor = entry.get('stickyColor')
+  const text = readSharedText(entry)
+  if (!box || !style || typeof order !== 'string' || !isFiniteNumber(fontSize)) return undefined
+  if (typeof stickyColor !== 'string' || text === undefined) return undefined
+  return { id, kind: 'sticky', order, ...box, ...style, fontSize, stickyColor, text }
 }
 
 function readFreehand(id: string, entry: Y.Map<unknown>): FreehandShape | undefined {

@@ -253,4 +253,16 @@ describe('arrow ends', () => {
     expect(seen[0]).toEqual(expect.arrayContaining([rect, arrow]))
     expect(seen[0]).not.toContain(unrelated)
   })
+
+  it('clips an end to the box of a text or sticky Shape', () => {
+    const board = new BoardModel()
+    const text = board.createShape({ kind: 'text', x: 0, y: 0, width: 100, height: 100 })
+    const sticky = board.createShape({ kind: 'sticky', x: 200, y: 0, width: 100, height: 100 })
+    const arrow = board.createArrow({
+      start: { type: 'bound', shapeId: text, ax: 0.5, ay: 0.5, x: 0, y: 0 },
+      end: { type: 'bound', shapeId: sticky, ax: 0.5, ay: 0.5, x: 0, y: 0 },
+    })
+    expect(arrowOf(board, arrow).start).toEqual({ x: 100, y: 50, attached: true, shapeId: text })
+    expect(arrowOf(board, arrow).end).toEqual({ x: 200, y: 50, attached: true, shapeId: sticky })
+  })
 })

@@ -36,6 +36,9 @@ export function shapeContainsPoint(shape: Shape, point: Point, tolerance = 0): b
     case 'arrow':
       // Arrows are hit only along their line; the Board model handles that (see `distanceToSegment`).
       return false
+    case 'text':
+    case 'sticky':
+      return boxContainsPoint(shape, point, tolerance)
   }
 }
 

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 import { allShapes, createBoard, drag } from './support'
 
 /** The arrows on a page's copy of the Board, with their resolved ends. */

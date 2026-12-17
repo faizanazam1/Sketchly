@@ -1,6 +1,6 @@
 import type { BoardModel } from '../board/BoardModel'
 import { unionBoxes } from '../board/geometry'
-import type { Box, Shape } from '../board/types'
+import type { Box, Shape, Style } from '../board/types'
 import { DEFAULT_TOOL, findTool, type ToolId } from '../tools/registry'
 import { Selection } from '../tools/selection'
 import {
@@ -19,6 +19,8 @@ export interface ViewState {
   readonly canUndo: boolean
   readonly canRedo: boolean
   readonly selectedCount: number
+  /** Style of the first selected Shape, or null when nothing is selected. */
+  readonly selectedStyle: Style | null
 }
 
 type ViewListener = (state: ViewState) => void
@@ -41,6 +43,8 @@ export class BoardView {
   private toolId: ToolId = DEFAULT_TOOL
   private gesture: Gesture | null = null
   private state: ViewState
+  /** The last style chosen in the Style panel; applied to new Shapes. Empty means Board defaults. */
+  private newShapeStyle: Partial<Style> = {}
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -88,6 +92,20 @@ export class BoardView {
     this.publish()
   }
 
+  /** Set style properties on the selection as one Commit, and make them the style of new Shapes. */
+  applyStyle(props: Partial<Style>): void {
+    this.newShapeStyle = { ...this.newShapeStyle, ...props }
+    this.board.updateShapes(this.selection.list(), props)
+  }
+
+  bringToFront(): void {
+    this.board.bringToFront(this.selection.list())
+  }
+
+  sendToBack(): void {
+    this.board.sendToBack(this.selection.list())
+  }
+
   undo(): void {
     this.board.undo()
   }
@@ -121,11 +139,14 @@ export class BoardView {
   }
 
   private snapshot(): ViewState {
+    const first = this.selection.list()[0]
+    const shape = first === undefined ? undefined : this.board.getShape(first)
     return {
       toolId: this.toolId,
       canUndo: this.board.canUndo(),
       canRedo: this.board.canRedo(),
       selectedCount: this.selection.size,
+      selectedStyle: shape ? styleOf(shape) : null,
     }
   }
 
@@ -166,7 +187,7 @@ export class BoardView {
   }
 
   private context(): ToolContext {
-    return { board: this.board, selection: this.selection }
+    return { board: this.board, selection: this.selection, newShapeStyle: this.newShapeStyle }
   }
 
   private readonly onPointerDown = (event: PointerEvent): void => {
@@ -211,6 +232,10 @@ export class BoardView {
 
 /** Pressure reported for mouse and touch, which have none. */
 const MOUSE_PRESSURE = 0.5
+
+function styleOf(shape: Shape): Style {
+  return { strokeColor: shape.strokeColor, fillColor: shape.fillColor, strokeWidth: shape.strokeWidth }
+}
 
 function applyGeometry(shape: Shape, box: Box | undefined): Shape {
   return box ? { ...shape, ...box } : shape

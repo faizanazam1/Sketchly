@@ -43,8 +43,17 @@ export class Renderer {
     const ctx = this.context
     ctx.clearRect(0, 0, this.canvas.clientWidth, this.canvas.clientHeight)
     for (const shape of scene.shapes) {
-      if (shape.kind === 'rectangle') this.drawRectangle(shape)
-      else if (shape.kind === 'freehand') this.drawFreehand(shape)
+      switch (shape.kind) {
+        case 'rectangle':
+          this.drawRectangle(shape)
+          break
+        case 'ellipse':
+          this.drawEllipse(shape)
+          break
+        case 'freehand':
+          this.drawFreehand(shape)
+          break
+      }
     }
     if (scene.stroke) this.fillStroke(scene.stroke.points, scene.stroke.strokeColor, scene.stroke.strokeWidth, false)
     for (const shape of scene.shapes) {
@@ -76,6 +85,27 @@ export class Renderer {
     ctx.strokeStyle = shape.strokeColor
     ctx.lineWidth = shape.strokeWidth
     ctx.strokeRect(shape.x, shape.y, shape.width, shape.height)
+  }
+
+  private drawEllipse(shape: Shape): void {
+    const ctx = this.context
+    ctx.beginPath()
+    ctx.ellipse(
+      shape.x + shape.width / 2,
+      shape.y + shape.height / 2,
+      shape.width / 2,
+      shape.height / 2,
+      0,
+      0,
+      Math.PI * 2,
+    )
+    if (shape.fillColor !== 'transparent') {
+      ctx.fillStyle = shape.fillColor
+      ctx.fill()
+    }
+    ctx.strokeStyle = shape.strokeColor
+    ctx.lineWidth = shape.strokeWidth
+    ctx.stroke()
   }
 
   private drawSelectedOutline(shape: Shape): void {

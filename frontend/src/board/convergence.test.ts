@@ -29,16 +29,36 @@ const MAX_PEERS = 5
 /** One Commit or history step on one copy. Later tickets add kinds here. */
 export type BoardOp =
   | { readonly kind: 'createRectangle'; readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+  // Ticket 05: ellipses and stacking. `picks` index into the copy's current stacking order.
+  | { readonly kind: 'createEllipse'; readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+  | { readonly kind: 'bringToFront'; readonly picks: readonly number[] }
+  | { readonly kind: 'sendToBack'; readonly picks: readonly number[] }
   | { readonly kind: 'undo' }
   | { readonly kind: 'redo' }
   // --- Ticket 06: freehand ---
   | { readonly kind: 'createFreehand'; readonly points: readonly (readonly [number, number, number])[] }
+
+/** The IDs of the Shapes at the picked stacking positions, on this copy. Empty if there are none. */
+function pickIds(model: BoardModel, picks: readonly number[]): string[] {
+  const shapes = model.getShapes()
+  if (shapes.length === 0) return []
+  return [...new Set(picks.map((pick) => shapes[pick % shapes.length].id))]
+}
 
 /** Interprets a BoardOp against one copy. Add a case when you add an operation arbitrary. */
 export function applyBoardOp(model: BoardModel, op: BoardOp): void {
   switch (op.kind) {
     case 'createRectangle':
       model.createShape({ kind: 'rectangle', x: op.x, y: op.y, width: op.width, height: op.height })
+      return
+    case 'createEllipse':
+      model.createShape({ kind: 'ellipse', x: op.x, y: op.y, width: op.width, height: op.height })
+      return
+    case 'bringToFront':
+      model.bringToFront(pickIds(model, op.picks))
+      return
+    case 'sendToBack':
+      model.sendToBack(pickIds(model, op.picks))
       return
     case 'undo':
       model.undo()
@@ -65,6 +85,22 @@ const BOARD_OP_ARBITRARIES: fc.Arbitrary<BoardOp>[] = [
     y: fc.integer({ min: 0, max: 1000 }),
     width: fc.integer({ min: 1, max: 300 }),
     height: fc.integer({ min: 1, max: 300 }),
+  }),
+  // Ticket 05 operations.
+  fc.record({
+    kind: fc.constant('createEllipse' as const),
+    x: fc.integer({ min: 0, max: 1000 }),
+    y: fc.integer({ min: 0, max: 1000 }),
+    width: fc.integer({ min: 1, max: 300 }),
+    height: fc.integer({ min: 1, max: 300 }),
+  }),
+  fc.record({
+    kind: fc.constant('bringToFront' as const),
+    picks: fc.array(fc.nat({ max: 20 }), { minLength: 1, maxLength: 4 }),
+  }),
+  fc.record({
+    kind: fc.constant('sendToBack' as const),
+    picks: fc.array(fc.nat({ max: 20 }), { minLength: 1, maxLength: 4 }),
   }),
   fc.record({ kind: fc.constant('undo' as const) }),
   fc.record({ kind: fc.constant('redo' as const) }),
@@ -193,8 +229,11 @@ function stateVectorEntries(network: SimulatedNetwork, name: string): [number, n
 function expectConverged(network: SimulatedNetwork, names: readonly string[], models: readonly BoardModel[]): void {
   const [firstName, ...otherNames] = names
   const [firstModel, ...otherModels] = models
+  const firstOrder = firstModel.getShapes().map((shape) => shape.id)
   otherModels.forEach((model, i) => {
     expect(model.getShapes()).toEqual(firstModel.getShapes())
+    // Ticket 05: the stacking order itself must be identical on every copy.
+    expect(model.getShapes().map((shape) => shape.id)).toEqual(firstOrder)
     expect(stateVectorEntries(network, otherNames[i])).toEqual(stateVectorEntries(network, firstName))
   })
 }

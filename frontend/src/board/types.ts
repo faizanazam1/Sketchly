@@ -33,6 +33,11 @@ export interface RectangleShape extends ShapeCommon {
   readonly kind: 'rectangle'
 }
 
+/** An ellipse inscribed in its box. */
+export interface EllipseShape extends ShapeCommon {
+  readonly kind: 'ellipse'
+}
+
 /**
  * One sampled point of a freehand stroke: `[x, y, pressure]`. Stored relative to the Shape's
  * x and y, rounded to 0.01, with pressure in 0..1.
@@ -46,14 +51,15 @@ export interface FreehandShape extends ShapeCommon {
 }
 
 /** Every Shape kind currently understood by the Board model. */
-export type Shape = RectangleShape | FreehandShape
+export type Shape = RectangleShape | EllipseShape | FreehandShape
 
 export type ShapeKind = Shape['kind']
 
 /** Input for creating a Shape. Style fields default when omitted. */
-export type ShapeInput = RectangleInput | FreehandInput
+export type ShapeInput = BoxShapeInput | FreehandInput
 
-export type RectangleInput = { readonly kind: 'rectangle' } & Box & Partial<Style>
+/** Input for a Shape whose geometry is just its box (rectangle, ellipse). */
+export type BoxShapeInput = { readonly kind: 'rectangle' | 'ellipse' } & Box & Partial<Style>
 
 /**
  * Input for a freehand stroke. `points` are absolute Board coordinates with pressure. The Board

@@ -115,7 +115,7 @@ What exists after ticket 02, and where it departs from the text above:
 
 - Board model adds `transformShapes`, `updateShapes`, `deleteShapes`, `shapesAtPoint` and `shapesInRect`.
   Deleting also writes a tombstone key `<shape id>|<random>` to the `deletions` map. Undo tracks that map with the Shapes, so undoing a delete removes its own tombstone. A Shape with any remaining tombstone is removed again after each change (untracked), which keeps it deleted on every copy.
-- `fingerprint()` is over encoded bytes. Copies with identical Shapes can encode differently, so compare decoded state where exact equality matters.
+- `fingerprint()` hashes a Yjs snapshot (state vector plus sorted delete set), so copies that have seen the same Commits have equal fingerprints however they received them.
 - Tools live in `frontend/src/tools/`. `registry.ts` lists them, and each one is a `ToolDefinition` with `start(context, point, modifiers)` returning a gesture. Gestures commit once on release. `selectTool.ts` handles move, resize, marquee and shift-click. Selection is local (`tools/selection.ts`).
 - `frontend/src/canvas/BoardView.ts` routes pointer events and holds the selection. `frontend/src/ui/Toolbar.tsx` holds the toolbar and its keyboard shortcuts. The test hook exposes `window.__sketchly.selectedIds()`.
 
@@ -128,3 +128,10 @@ What exists after ticket 02, and where it departs from the text above:
 - Simulated time is driven from requestAnimationFrame (`tick` with the elapsed ms, clamped to 250 ms). The lab's seed fixes the network and edit randomness; Shape IDs still come from `crypto.randomUUID`.
 - e2e: `frontend/e2e/lab.spec.ts`.
 
+## Implementation status (ticket 05)
+
+- Board model adds `bringToFront` and `sendToBack`. Keys come from `generateNKeysBetween` (above the maximum or below the minimum), so the selection keeps its relative order. Ties from concurrent reorders are broken by Shape ID.
+- Ellipse is a Shape kind (`kind: 'ellipse'`). Clicks hit its outline and interior (`shapeContainsPoint` in `board/geometry.ts`). Box selection uses the box.
+- `tools/boxDrawingTool.ts` builds the Rectangle and Ellipse tools. `ToolContext.newShapeStyle` carries the style last chosen in the Style panel into new Shapes.
+- `ui/StylePanel.tsx` is shown while Shapes are selected. Its height is always reserved so that the canvas does not move during a gesture.
+- Stacking shortcuts (Toolbar): Ctrl/Cmd+Shift+] brings to front and Ctrl/Cmd+Shift+[ sends to back. Plain ] and [ do the same.

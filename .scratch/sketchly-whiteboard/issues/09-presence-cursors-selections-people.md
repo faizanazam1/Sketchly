@@ -7,7 +7,7 @@
 **Status:** ready-for-agent
 
 - [x] First visit prompts for a name; name and colour persist in the browser and can be edited
-- [ ] Other Participants' cursors appear labelled, in their colour, in Board coordinates (correct under different zoom levels)
+- [x] Other Participants' cursors appear labelled, in their colour, in Board coordinates (correct under different zoom levels)
 - [x] Other Participants' selections are outlined in their colour
 - [x] A people list shows everyone with the Board open, one entry per tab
 - [x] Presence updates are throttled to about 30 Hz

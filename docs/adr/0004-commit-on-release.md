@@ -1,0 +1,3 @@
+# In-progress actions travel as Presence; Boards change only on Commit
+
+While a Participant draws a stroke, drags, or resizes, the other Participants see a Preview sent through Presence. The Board itself changes once, when the pointer is released. Typing is the exception and commits per keystroke. Writing every pointer move into the Board would look more "live", but it makes one action many undo steps, bloats stored history, and makes concurrent drags conflict dozens of times instead of once. The trade-off: if a Participant drops offline mid-drag, others see a frozen Preview until it times out.

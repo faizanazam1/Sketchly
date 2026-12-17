@@ -36,6 +36,18 @@ _Avoid_: element, object, item, node
 An arrow with one or both ends attached to another Shape, so the arrow follows that Shape when it moves or resizes.
 _Avoid_: connector, link
 
+**Commit**:
+A finished change to a Board, saved and shared with every Participant: a released drag, a completed stroke, a keystroke in a text Shape. Each Commit is one undo step for the Participant who made it.
+_Avoid_: save, write, update
+
+**Preview**:
+What other Participants see of an action still in progress, such as a stroke being drawn or a Shape being dragged. A Preview is never saved and becomes a Commit or disappears.
+_Avoid_: ghost, draft
+
+**Presence**:
+The live, never-saved state each Participant shares: cursor, name, colour, selection and Previews.
+_Avoid_: awareness, status
+
 ## Tooling
 
 **Conflict lab**:

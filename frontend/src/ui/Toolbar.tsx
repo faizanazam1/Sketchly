@@ -48,7 +48,7 @@ export function Toolbar({ view, keyboard = true }: ToolbarProps) {
   }, [view, keyboard])
 
   return (
-    <div role="toolbar" aria-label="Board tools" style={{ display: 'flex', gap: 8, margin: '8px 0' }}>
+    <div role="toolbar" aria-label="Board tools" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, margin: '8px 0' }}>
       {TOOLS.map((tool) => (
         <button
           key={tool.id}

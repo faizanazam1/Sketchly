@@ -56,7 +56,13 @@ Built and working:
 - Offline use: the Board is kept in IndexedDB and opens without a connection. A connection banner shows `connected`, `connecting` or `offline`.
 - Persistence: Commits are saved to Postgres in batches, and the Board is compacted when its last Participant leaves.
 
-Not built yet (tracked in `.scratch/sketchly-whiteboard/issues/`): Previews of in-progress strokes and drags (ticket 10), the Viewer experience for View links (ticket 11), the per-Board size and Participant limits (ticket 14), Owner lock and unlock (ticket 17), and replacing and expiring links and deleting a Board (ticket 18).
+- Live previews of in-progress strokes and drags for other Participants.
+- View links: Viewers see the Board live, with presence, but cannot edit.
+- Limits: each Board has a size limit (read-only for everyone once reached) and a Participant limit.
+- Owner menu: lock and unlock the Board, replace the Edit or View link, set a link to expire (never, 1, 7 or 30 days), and delete the Board.
+- Refused changes: when the server refuses a tab's changes (locked, over the limit, link replaced or expired), the tab shows why and offers "Download my version" as PNG or SVG before discarding them. Refused changes never come back.
+
+Not done yet: the live deployment (ticket 21) and the deployed measurements (ticket 22) need the owner's Neon, Render and Cloudflare accounts; see [Deploying](#deploying) and [Measurements](#measurements).
 
 ## Conflict lab
 

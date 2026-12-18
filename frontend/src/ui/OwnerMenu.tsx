@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { ChevronDown } from 'lucide-react'
 import {
   deleteBoard,
   getOwnerBoard,
@@ -144,10 +145,12 @@ export function OwnerMenu({ secret, session, locked, replacement, onLinkReplaced
       <button
         type="button"
         data-testid="owner-menu-toggle"
+        className="owner-menu__toggle"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
-        Owner{locked ? ' (locked)' : ''} {open ? '▴' : '▾'}
+        Owner{locked ? ' (locked)' : ''}
+        <ChevronDown size={16} strokeWidth={1.75} className="owner-menu__chevron" />
       </button>
       {open && (
         <div className="owner-menu__panel" data-testid="owner-menu-panel">

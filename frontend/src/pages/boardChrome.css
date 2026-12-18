@@ -162,6 +162,15 @@
   position: relative;
 }
 
+/* The chevron turns over while the menu is open. */
+.owner-menu__chevron {
+  transition: transform var(--duration) ease;
+}
+
+.owner-menu__toggle[aria-expanded='true'] .owner-menu__chevron {
+  transform: rotate(180deg);
+}
+
 .owner-menu__link-row {
   display: flex;
   gap: var(--space-2);

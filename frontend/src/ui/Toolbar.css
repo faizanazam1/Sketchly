@@ -36,9 +36,25 @@
   background: var(--color-border);
 }
 
-/* Icon-only buttons: square, the control height, the icon at 18 px. */
+/*
+ * Icon-only buttons are ghosts: no border and no background at rest. Hover shows the muted surface; the
+ * active tool (pressed) takes the accent colours. Disabled keeps the base muted look.
+ */
 .tool-button {
   width: var(--control-height);
   min-width: var(--control-height);
   padding: 0;
+  border-color: transparent;
+  background: transparent;
+}
+
+.tool-button:hover:not(:disabled) {
+  background: var(--color-surface-muted);
+}
+
+.tool-button[aria-pressed='true'],
+.tool-button[aria-pressed='true']:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
 }

@@ -32,3 +32,8 @@ Decisions:
   left open and covered the top of the canvas, which moved up with the new header height. Assertions are unchanged.
 - New Playwright test: the canvas bounding box is the same when the page is first shown and after it connects.
 
+
+Review follow-up: tool buttons (tools, undo, redo, delete, front, back) are ghosts at rest, with the accent
+pressed state. The Owner toggle shows a ChevronDown icon (its accessible name is now "Owner", or "Owner (locked)",
+with the glyph no longer in the text). On a successful copy the link button shows a check for 1.5 s; on phone the
+status text stays in the page as a visually hidden polite live region.

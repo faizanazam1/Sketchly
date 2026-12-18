@@ -25,18 +25,33 @@
   font-size: var(--text-sm);
 }
 
-.copy-links__status:empty {
-  display: none;
+.copy-links__check {
+  color: var(--color-accent);
 }
 
+/*
+ * Phone: the link buttons show icons only, and a successful copy shows a check on the icon. The status
+ * text is still in the page for screen readers (a polite live region), just not on screen.
+ */
 @media (max-width: 719px) {
   .copy-links > button {
     width: var(--control-height);
     padding: 0;
   }
 
-  .copy-links__label,
-  .copy-links__status {
+  .copy-links__label {
     display: none;
+  }
+
+  .copy-links__status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
   }
 }

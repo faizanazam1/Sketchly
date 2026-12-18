@@ -7,15 +7,28 @@ export interface Box {
   readonly height: number
 }
 
-/** Create a Board in a fresh page and return its Edit link. */
+/**
+ * Create a Board in a fresh page and return its Edit link, which is the Board page's own address.
+ * The Owner link dialog is shown once after creation; this helper bookmarks it (dismisses it) so it
+ * does not cover the canvas.
+ */
 export async function createBoard(page: Page): Promise<string> {
   await page.goto('/')
   await page.getByRole('button', { name: 'Create Board' }).click()
-  await expect(page.getByTestId('edit-link')).toBeVisible()
+  await expect(page.getByTestId('owner-link-dialog')).toBeVisible()
+  await page.getByTestId('owner-link-dismiss').click()
   await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'connected')
-  const url = await page.getByTestId('edit-link').getAttribute('href')
-  if (!url) throw new Error('no Edit link')
-  return url
+  return page.url()
+}
+
+/**
+ * The View link, read from the clipboard after the "Copy View link" button. Only the creator's
+ * browser (which knows both secrets) can copy it.
+ */
+export async function copyViewLink(page: Page): Promise<string> {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.getByTestId('copy-view-link').click()
+  return page.evaluate(() => navigator.clipboard.readText())
 }
 
 /** The canvas's position on the page, in CSS pixels. */

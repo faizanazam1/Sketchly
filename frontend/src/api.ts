@@ -22,3 +22,23 @@ export function webSocketUrl(baseUrl: string = apiBaseUrl()): string {
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
   return url.toString()
 }
+
+/**
+ * Lock or unlock the Board with its Owner secret. The secret travels in the Authorization header,
+ * never in the URL. Resolves to the Board's locked state after the change.
+ */
+export async function setBoardLocked(
+  ownerSecret: string,
+  locked: boolean,
+  baseUrl: string = apiBaseUrl(),
+): Promise<boolean> {
+  const response = await fetch(`${baseUrl}/api/owner/${locked ? 'lock' : 'unlock'}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${ownerSecret}` },
+  })
+  if (!response.ok) {
+    throw new Error(`Changing the lock failed (HTTP ${response.status})`)
+  }
+  const body = (await response.json()) as { locked: boolean }
+  return body.locked
+}

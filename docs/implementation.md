@@ -18,13 +18,14 @@ Text frames are JSON control messages; binary frames are standard y-protocols me
 
 1. Client → server, first message, text: `{"type":"auth","secret":"<secret>"}`. Nothing else may be sent before it.
 2. Server → client, text: `{"type":"session","boardId":"...","role":"editor"|"viewer","owner":bool,"locked":bool,"overLimit":bool}`.
+   `locked` is the Board's current flag, read after the connection joins the live Board (ticket 17).
    (`owner` true when the secret used was the Owner secret; the Owner connects as an editor.)
    On failure the server closes instead (see close codes).
 3. Then both sides speak y-protocols: client sends sync step 1 (its state vector); server answers with sync step 2
    containing only what the client is missing, and also sends its own sync step 1; updates flow as sync update messages.
    Awareness messages are relayed to every other connection on the Board.
 4. Server → client control messages (text):
-   - `{"type":"lock","locked":bool}` — lock state changed (ticket 17)
+   - `{"type":"lock","locked":bool}` — lock state changed; pushed at once to every connected tab (ticket 17)
    - `{"type":"refused","reason":"viewer"|"locked"|"too_large"}` — an update from this client was refused and NOT applied (tickets 11, 14, 17)
    - `{"type":"overLimit","overLimit":bool}` — Board size status changed (ticket 14)
    - `{"type":"disconnect","reason":"link_replaced"|"link_expired"|"deleted"}` — sent just before closing (ticket 18)
@@ -226,3 +227,24 @@ What exists after ticket 02, and where it departs from the text above:
   - `frontend/src/presence/preview.test.ts`: parsing and caps, the sender's body, expiry (pure), resolution into ghosts.
   - `frontend/src/presence/Presence.test.ts` (`Presence previews`): publish and clear, the heartbeat, the expiry on the receiver's clock (fake timers), and resume after a pause.
   - `frontend/e2e/previews.spec.ts`: a drag Preview before and after release, a freehand stroke in progress, a frozen sender hidden within about 6 s, and a sender leaving mid-gesture.
+
+## Implementation status (ticket 17)
+
+- Owner endpoints live in `backend/src/sketchly/owner.py` (`router`, mounted in `app.py`). Later Owner actions (replace links, expiry, delete) go on the same router and use its `owner_board` dependency.
+- Authorisation: the Owner secret goes in the header `Authorization: Bearer <ownerSecret>`, never in the URL or body. A missing or malformed header is `401` with `WWW-Authenticate: Bearer`. Any other secret (unknown, or the Edit or View secret) is `404` with the same body, so the response never says whether a Board exists.
+- `POST /api/owner/lock` and `POST /api/owner/unlock` respond `200 {"locked": bool}`. Both are idempotent.
+- Lock: the flag is stored in `boards.locked` (`boards_repo.set_locked`). `LiveBoards.set_locked` then updates the live copy under its lock, if the Board is open, and pushes `{"type":"lock","locked":bool}` to every connected tab. The live copy is loaded with the stored flag (`boards_repo.load_locked`) under the same lock, so a load and a lock change cannot leave a stale flag.
+- While locked, every update from every role (Owner included) is refused with `{"type":"refused","reason":"locked"}`. The check runs before the Viewer check. The update is not applied, broadcast or logged. Awareness still flows.
+- Frontend:
+  - `api.ts` `setBoardLocked(ownerSecret, locked)`.
+  - `sync/useBoardConnection.ts` returns `locked` (from the session message, then from `lock` pushes).
+  - `ui/OwnerLinkDialog.tsx` (`data-testid="owner-link-dialog"`) is shown once after creation. `BoardPage` keeps the link in component state and then replaces the history entry without its state, so a reload does not show it again.
+  - `ui/OwnerMenu.tsx` (`data-testid="owner-menu"`) shows when the browser holds the Owner secret. That is the registry entry, or the tab was opened through the Owner link (the registry then records it). It has Lock/Unlock (`owner-lock-toggle`) and Copy Owner link (`copy-owner-link`).
+  - Locked UI: `locked-indicator`, and the read-only reason "This Board is locked by its Owner" (it takes precedence over the Viewer reason). Presence and export are unchanged.
+  - The old creator nav of three raw links on `BoardPage` is removed. `CopyLinks` and the Owner dialog and menu replace it.
+- Tests:
+  - `backend/tests/test_owner.py`: auth (missing, malformed, unknown, Edit and View secrets), the same 404 for every unknown secret, lock and unlock persisted, and no secret in logs.
+  - `frontend/tests/server/lock.test.ts`: session reports `locked`; lock and unlock pushed to all tabs; refusals for Editor and Owner, with nothing seen by others and nothing stored (after a restart); awareness on a Locked Board; Editors work again after unlock while Viewers stay refused.
+  - `frontend/src/api.test.ts`: `setBoardLocked` sends the secret only in the header.
+  - `frontend/e2e/owner.spec.ts`: the dialog is shown once; the menu appears in the creating browser and when opening the Owner link; the lock in one tab disables an editor's tools in another, export stays on, and unlock restores them.
+  - e2e helpers: `createBoard` (`e2e/support.ts`) returns the Board page address after dismissing the Owner dialog. `copyViewLink` reads the View link from the clipboard.

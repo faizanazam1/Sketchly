@@ -2,7 +2,7 @@
 import { readFile } from 'node:fs/promises'
 import type { Browser } from '@playwright/test'
 import { expect, test, type Page } from './fixtures'
-import { canvasBox, createBoard } from './support'
+import { canvasBox, copyViewLink, createBoard } from './support'
 
 /** Shapes of every kind, a bound arrow, and text with XML-significant characters. */
 async function drawEveryKind(page: Page): Promise<void> {
@@ -148,8 +148,7 @@ test('with a Shape selected, the export covers only the selection', async ({ pag
 test('a Viewer can export the Board they are watching', async ({ page, browser }) => {
   await createBoard(page)
   await drawEveryKind(page)
-  const viewUrl = await page.getByTestId('view-link').getAttribute('href')
-  if (!viewUrl) throw new Error('no View link')
+  const viewUrl = await copyViewLink(page)
 
   const viewer = await openViewerPage(browser, viewUrl)
   try {

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './fixtures'
+import { createBoard } from './support'
 
 /** Draw a rectangle with a press, drag and release on the Board canvas, using the Rectangle tool. */
 async function drawRectangle(page: Page): Promise<void> {
@@ -19,13 +20,8 @@ async function shapeCount(page: Page): Promise<number | undefined> {
 }
 
 test('a rectangle drawn in one tab appears in another tab on the same Board', async ({ page, browser }) => {
-  await page.goto('/')
-  await page.getByRole('button', { name: 'Create Board' }).click()
-  const editLink = page.getByTestId('edit-link')
-  await expect(editLink).toBeVisible()
-  const editUrl = await editLink.getAttribute('href')
+  const editUrl = await createBoard(page)
   expect(editUrl).toBeTruthy()
-  await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'connected')
 
   const otherContext = await browser.newContext()
   try {
@@ -71,10 +67,7 @@ async function shapeX(page: Page): Promise<number | undefined> {
 }
 
 test('a move in tab A shows in tab B', async ({ page, browser }) => {
-  await page.goto('/')
-  await page.getByRole('button', { name: 'Create Board' }).click()
-  const editUrl = await page.getByTestId('edit-link').getAttribute('href')
-  await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'connected')
+  const editUrl = await createBoard(page)
   await drawRectangle(page)
   await expect.poll(() => shapeX(page)).toBe(100)
 
@@ -96,10 +89,7 @@ test('a move in tab A shows in tab B', async ({ page, browser }) => {
 })
 
 test('Delete removes the selected rectangle in both tabs', async ({ page, browser }) => {
-  await page.goto('/')
-  await page.getByRole('button', { name: 'Create Board' }).click()
-  const editUrl = await page.getByTestId('edit-link').getAttribute('href')
-  await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'connected')
+  const editUrl = await createBoard(page)
   await drawRectangle(page)
   await expect.poll(() => shapeCount(page)).toBe(1)
 

@@ -28,6 +28,8 @@ export type BoardConnection =
       readonly status: ConnectionState
       readonly session: SessionInfo | null
       readonly role: ParticipantRole
+      /** Whether the Board is locked by its Owner, as the server last said (session or a lock push). */
+      readonly locked: boolean
       /** The server's latest `refused` reason for this tab's updates, until the next one. */
       readonly refusal: RefusalReason | null
       /** Presence for this Board; the provider owns it and removes this tab's state on destroy. */
@@ -42,6 +44,7 @@ type Internal =
       readonly board: BoardModel
       readonly providerStatus: ProviderStatus
       readonly session: SessionInfo | null
+      readonly locked: boolean
       readonly rememberedRole: ParticipantRole
       readonly refusal: RefusalReason | null
       readonly awareness: Awareness
@@ -81,13 +84,16 @@ export function useBoardConnection(secret: string): BoardConnection {
         setInternal((prev) => (prev.phase === 'ready' ? { ...prev, providerStatus } : prev)),
       )
       current.on('session', (session) => {
-        setInternal((prev) => (prev.phase === 'ready' ? { ...prev, session } : prev))
+        setInternal((prev) => (prev.phase === 'ready' ? { ...prev, session, locked: session.locked } : prev))
         void localCopy.setBoardId(secret, session.boardId)
         void localCopy.setRole(secret, session.role)
       })
       current.on('control', (message) => {
         if (message.type === 'refused') {
           setInternal((prev) => (prev.phase === 'ready' ? { ...prev, refusal: message.reason } : prev))
+        }
+        if (message.type === 'lock') {
+          setInternal((prev) => (prev.phase === 'ready' ? { ...prev, locked: message.locked } : prev))
         }
       })
       current.on('closed', ({ code }) => {
@@ -98,6 +104,7 @@ export function useBoardConnection(secret: string): BoardConnection {
         board,
         providerStatus: current.status,
         session: null,
+        locked: false,
         rememberedRole,
         refusal: null,
         awareness: current.awareness,
@@ -118,6 +125,7 @@ export function useBoardConnection(secret: string): BoardConnection {
     status: online ? internal.providerStatus : 'offline',
     session: internal.session,
     role: internal.session?.role ?? internal.rememberedRole,
+    locked: internal.locked,
     refusal: internal.refusal,
     awareness: internal.awareness,
   }

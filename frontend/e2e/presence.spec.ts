@@ -9,14 +9,7 @@ test.use({ identity: null })
 
 /** Create a Board from the home page and return its Edit link. */
 async function createBoard(page: Page): Promise<string> {
-  await page.goto('/')
-  await page.getByRole('button', { name: 'Create Board' }).click()
-  const editLink = page.getByTestId('edit-link')
-  await expect(editLink).toBeVisible()
-  const href = await editLink.getAttribute('href')
-  if (!href) throw new Error('no edit link')
-  await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'connected')
-  return href
+  return createBoardWith(page)
 }
 
 /** Canvas-relative point to page coordinates. */
@@ -30,7 +23,10 @@ test('first visit asks for a name, and the name is remembered and can be changed
   const context = await browser.newContext()
   const page = await context.newPage()
   try {
-    await createBoard(page)
+    // The name prompt is modal, so the Owner link dialog is left open here rather than dismissed.
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Create Board' }).click()
+    await expect(page.getByTestId('owner-link-dialog')).toBeVisible()
 
     const dialog = page.getByRole('dialog', { name: 'What should others call you?' })
     await expect(dialog).toBeVisible()

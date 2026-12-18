@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import type { Awareness } from 'y-protocols/awareness'
 import { BoardView, type RedrawStats } from '../canvas/BoardView'
 import type { CameraState } from '../canvas/Camera'
@@ -11,6 +11,8 @@ import { Presence, type RemotePresence, type Role } from '../presence/Presence'
 import { loadIdentity, pickColour, saveIdentity, type Identity } from '../presence/identity'
 import { CopyLinks } from '../ui/CopyLinks'
 import { ExportMenu } from '../ui/ExportMenu'
+import { OwnerLinkDialog } from '../ui/OwnerLinkDialog'
+import { OwnerMenu } from '../ui/OwnerMenu'
 import { StylePanel } from '../ui/StylePanel'
 import { Toolbar } from '../ui/Toolbar'
 import ConnectionBanner from '../sync/ConnectionBanner'
@@ -55,6 +57,7 @@ const NO_REMOTES: readonly RemotePresence[] = []
 
 /** Why editing is off, when it is. Other reasons (a Locked Board, an over-size Board) are set here too. */
 const VIEWER_READ_ONLY_REASON = "You're viewing this Board — editing is off"
+const LOCKED_READ_ONLY_REASON = 'This Board is locked by its Owner'
 
 const REFUSAL_TEXT: Record<RefusalReason, string> = {
   viewer: 'Your change was not saved: you are viewing this Board.',
@@ -64,14 +67,27 @@ const REFUSAL_TEXT: Record<RefusalReason, string> = {
 
 function BoardSession({ secret, links }: { secret: string; links?: BoardLinks }) {
   const connection = useBoardConnection(secret)
+  const navigate = useNavigate()
+  const location = useLocation()
   // The identity is read once from this browser; the first visit asks for a name.
   const [identity, setIdentity] = useState<Identity | null>(() => loadIdentity())
   const [renaming, setRenaming] = useState(false)
+  // The Owner link is shown once, right after creation. Keep it here, then drop it from the history
+  // entry so that a reload does not show it again.
+  const [ownerLink, setOwnerLink] = useState<string | null>(links?.owner ?? null)
+  useEffect(() => {
+    if (links) navigate(`${location.pathname}${location.hash}`, { replace: true, state: null })
+  }, [links, location.pathname, location.hash, navigate])
   if (connection.phase === 'notFound') return <NotFoundPage />
   if (connection.phase === 'waking') return <WakingUpScreen />
   if (connection.phase !== 'ready') return null
 
-  const readOnlyReason = connection.role === 'viewer' ? VIEWER_READ_ONLY_REASON : null
+  // Locked comes before Viewer: a Viewer of a locked Board is told why nothing can change.
+  const readOnlyReason = connection.locked
+    ? LOCKED_READ_ONLY_REASON
+    : connection.role === 'viewer'
+      ? VIEWER_READ_ONLY_REASON
+      : null
 
   const saveName = (name: string) => {
     const next: Identity = { name, colour: identity?.colour ?? pickColour() }
@@ -88,14 +104,10 @@ function BoardSession({ secret, links }: { secret: string; links?: BoardLinks })
           {REFUSAL_TEXT[connection.refusal]}
         </p>
       )}
-      {links && (
-        <nav aria-label="Board links">
-          <a data-testid="edit-link" href={links.edit}>Edit link</a>{' '}
-          <a data-testid="view-link" href={links.view}>View link</a>{' '}
-          <a data-testid="owner-link" href={links.owner}>Owner link</a>
-        </nav>
-      )}
+      {ownerLink !== null && <OwnerLinkDialog link={ownerLink} onDismiss={() => setOwnerLink(null)} />}
+      {connection.locked && <p data-testid="locked-indicator">Locked</p>}
       <CopyLinks secret={secret} session={connection.session} role={connection.role} />
+      <OwnerMenu secret={secret} session={connection.session} locked={connection.locked} />
       {identity === null ? (
         <NameDialog title="What should others call you?" submitLabel="Continue" onSubmit={saveName} />
       ) : (

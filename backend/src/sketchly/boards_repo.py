@@ -116,3 +116,17 @@ async def save_snapshot(
             "DELETE FROM update_log WHERE board_id = %s AND seq <= %s",
             (board_id, covers_seq),
         )
+
+
+async def load_locked(conn: AsyncConnection, board_id: uuid.UUID) -> bool:
+    """The Board's stored locked flag (False when the Board does not exist)."""
+    cursor = await conn.execute("SELECT locked FROM boards WHERE id = %s", (board_id,))
+    row = await cursor.fetchone()
+    return bool(row[0]) if row is not None else False
+
+
+async def set_locked(conn: AsyncConnection, board_id: uuid.UUID, locked: bool) -> None:
+    await conn.execute(
+        "UPDATE boards SET locked = %s, updated_at = now() WHERE id = %s",
+        (locked, board_id),
+    )

@@ -1,11 +1,10 @@
 import { expect, test, type Page } from './fixtures'
-import { allShapes, canvasBox, createBoard, drag, shapeCount } from './support'
+import { allShapes, canvasBox, copyViewLink, createBoard, drag, shapeCount } from './support'
 
-/** The creator's page: its Edit and View links, from the links shown after creation. */
+/** The creator's page: its Edit link, and its View link copied with the Copy View link button. */
 async function createWithLinks(page: Page): Promise<{ editUrl: string; viewUrl: string }> {
   const editUrl = await createBoard(page)
-  const viewUrl = await page.getByTestId('view-link').getAttribute('href')
-  if (!viewUrl) throw new Error('no View link')
+  const viewUrl = await copyViewLink(page)
   return { editUrl, viewUrl }
 }
 
@@ -100,7 +99,8 @@ test('the creator can copy the Edit and View links, also after a reload', async 
 
     // After a reload the creator no longer has the link state, but the secrets are remembered.
     await openConnected(page, editUrl)
-    await expect(page.getByTestId('view-link')).toHaveCount(0)
+    // The Owner link is shown once, right after creation, not after a reload.
+    await expect(page.getByTestId('owner-link-dialog')).toHaveCount(0)
     await page.getByTestId('copy-edit-link').click()
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(editUrl)
     await page.getByTestId('copy-view-link').click()

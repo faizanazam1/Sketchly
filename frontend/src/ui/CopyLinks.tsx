@@ -47,7 +47,7 @@ export function CopyLinks({ secret, session, role, revision = null }: CopyLinksP
   }
 
   return (
-    <div role="group" aria-label="Copy links" data-testid="copy-links" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+    <div role="group" aria-label="Copy links" data-testid="copy-links" className="copy-links">
       {editSecret !== undefined && (
         <button type="button" data-testid="copy-edit-link" onClick={() => void copy('Edit link', editSecret)}>
           Copy Edit link

@@ -45,7 +45,7 @@ export function ExportMenu({ board, view }: ExportMenuProps) {
     <div
       role="group"
       aria-label="Export"
-      style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, margin: '8px 0' }}
+      className="export-menu"
     >
       <label>
         Format{' '}

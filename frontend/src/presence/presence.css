@@ -6,10 +6,11 @@
   min-width: 160px;
   max-width: 240px;
   padding: 8px 10px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.95);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
-  font: 13px system-ui, sans-serif;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-popover);
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
 }
 
 .people h2 {
@@ -17,7 +18,7 @@
   font-size: 12px;
   font-weight: 600;
   text-transform: uppercase;
-  color: #555;
+  color: var(--color-text-muted);
 }
 
 .people ul {
@@ -41,6 +42,7 @@
 }
 
 .people__name {
+  min-height: 0;
   border: none;
   background: none;
   padding: 0;
@@ -50,7 +52,7 @@
 }
 
 .people__muted {
-  color: #777;
+  color: var(--color-text-muted);
 }
 
 .name-dialog-backdrop {
@@ -60,16 +62,17 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.35);
+  background: color-mix(in srgb, var(--color-text) 35%, transparent);
 }
 
 .name-dialog {
   width: min(360px, calc(100vw - 32px));
   padding: 20px;
-  border-radius: 8px;
-  background: #fff;
-  font: 14px system-ui, sans-serif;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  box-shadow: var(--shadow-popover);
 }
 
 .name-dialog h2 {
@@ -92,7 +95,7 @@
 }
 
 .name-dialog__error {
-  color: #b00020;
+  color: var(--color-danger);
   margin: 4px 0 8px;
 }
 
@@ -112,8 +115,8 @@
 .people__badge {
   margin-left: auto;
   padding: 0 6px;
-  border-radius: 8px;
-  background: #e9ecef;
-  color: #444;
+  border-radius: var(--radius-md);
+  background: var(--color-border);
+  color: var(--color-text-muted);
   font-size: 11px;
 }

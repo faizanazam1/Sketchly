@@ -55,7 +55,7 @@ export function Toolbar({ view, keyboard = true }: ToolbarProps) {
   }, [view, keyboard])
 
   return (
-    <div role="toolbar" aria-label="Board tools" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, margin: '8px 0' }}>
+    <div role="toolbar" aria-label="Board tools" className="tool-bar">
       {TOOLS.map((tool) => (
         <button
           key={tool.id}
@@ -65,7 +65,6 @@ export function Toolbar({ view, keyboard = true }: ToolbarProps) {
           title={`${tool.label} (${tool.shortcut.toUpperCase()})`}
           disabled={state.readOnlyReason !== null && tool.id !== 'select'}
           onClick={() => view.chooseTool(tool.id)}
-          style={state.toolId === tool.id ? { fontWeight: 'bold', outline: '2px solid #4a7bd0' } : undefined}
         >
           {tool.label}
         </button>

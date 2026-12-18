@@ -14,7 +14,8 @@
   height: 44px;
   margin: 4px 0;
   white-space: nowrap;
-  font: 14px system-ui, sans-serif;
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
 }
 
 .board-bar > p {
@@ -46,10 +47,11 @@
   margin: 0;
   max-width: min(640px, 100%);
   padding: 4px 10px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.96);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
-  font: 13px system-ui, sans-serif;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-popover);
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
 }
 
 .owner-link-dialog {
@@ -60,9 +62,9 @@
   z-index: 20;
   width: min(680px, 92vw);
   padding: 12px 16px;
-  border-radius: 8px;
-  background: #fff;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-popover);
 }
 
 .owner-menu__panel {
@@ -76,9 +78,127 @@
   align-items: center;
   width: min(680px, 92vw);
   padding: 12px;
-  border-radius: 8px;
-  background: #fff;
-  border: 1px solid #d0d4da;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-popover);
   white-space: normal;
+}
+
+/* Board page: spacing and layout that used to be inline. The values are unchanged. */
+.board-page {
+  padding: var(--space-2);
+}
+
+.board-canvas {
+  display: block;
+  width: 100%;
+  height: 80vh;
+  touch-action: none;
+}
+
+.tool-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+}
+
+.copy-links {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.export-menu {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+}
+
+.style-panel-slot {
+  height: 40px;
+  margin: var(--space-2) 0;
+  overflow: hidden;
+}
+
+.style-panel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* Colour swatches: the colour comes from the Shape, everything else from here. */
+.swatch {
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  padding: 0;
+  margin-left: var(--space-1);
+  border: 1px solid var(--color-text-muted);
+}
+
+.swatch[aria-pressed='true'] {
+  border: 2px solid var(--color-accent);
+}
+
+.swatch--none {
+  background: repeating-linear-gradient(45deg, var(--color-surface) 0 4px, var(--color-border) 4px 8px);
+}
+
+.owner-menu {
+  position: relative;
+}
+
+.owner-menu__link-row {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  width: 100%;
+}
+
+.owner-menu__link-input {
+  flex: 1;
+  min-width: 0;
+  max-width: 640px;
+}
+
+.owner-menu__delete {
+  width: 100%;
+}
+
+.owner-menu__delete h2 {
+  margin: 4px 0;
+}
+
+.owner-menu__delete p {
+  margin: 4px 0;
+}
+
+.owner-menu__expiry {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.owner-link-dialog__value {
+  width: 100%;
+  max-width: 640px;
+}
+
+.owner-link-dialog__actions {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  margin-top: var(--space-2);
+}
+
+.refused-notice__message {
+  margin: 0;
 }

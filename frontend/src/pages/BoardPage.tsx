@@ -279,11 +279,11 @@ function BoardCanvas({ board, awareness, role, readOnlyReason, notices, identity
       {view && <Toolbar view={view} />}
       {view && <ExportMenu board={board} view={view} />}
       {view && <StylePanel view={view} />}
-      <div className="board-canvas-area" style={{ position: 'relative' }}>
+      <div className="board-canvas-area">
         <canvas
           ref={canvasRef}
           data-testid="board-canvas"
-          style={{ display: 'block', width: '100%', height: '80vh', touchAction: 'none' }}
+          className="board-canvas"
         />
         <div className="board-notices">
           {readOnlyReason && (

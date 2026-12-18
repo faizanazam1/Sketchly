@@ -49,7 +49,7 @@ interface RefusedNoticeProps {
 export function RefusedNotice({ reason, board, onDiscard }: RefusedNoticeProps) {
   return (
     <div role="alert" data-testid="refused-notice" className="board-notice">
-      <p style={{ margin: 0 }}>{refusalMessage(reason)}</p>
+      <p className="refused-notice__message">{refusalMessage(reason)}</p>
       <MyVersionDownloads board={board} />
       <button type="button" data-testid="discard-my-changes" onClick={onDiscard}>
         Discard my changes

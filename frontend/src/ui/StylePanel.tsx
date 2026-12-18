@@ -34,11 +34,8 @@ export const STICKY_COLORS = [
   { name: 'grey', value: '#dee2e6' },
 ] as const
 
-/**
- * The panel's height is always reserved, even with nothing selected. Showing it on selection
- * would move the canvas mid-gesture, and the pointer-up would then land on a different spot.
- */
-const PANEL_HEIGHT = 40
+// The panel's height is always reserved (style-panel-slot in boardChrome.css), even with nothing selected.
+// Showing it on selection would move the canvas mid-gesture, and the pointer-up would then land on a different spot.
 
 interface StylePanelProps {
   readonly view: BoardView
@@ -54,7 +51,7 @@ export function StylePanel({ view }: StylePanelProps) {
   const pick = (props: ShapeProps) => view.applyStyle(props)
 
   return (
-    <div style={{ height: PANEL_HEIGHT, margin: '8px 0', overflow: 'hidden' }}>
+    <div className="style-panel-slot">
       {current && (
         // A disabled fieldset disables every control in it while the Board is read-only.
         <fieldset
@@ -62,7 +59,7 @@ export function StylePanel({ view }: StylePanelProps) {
           aria-label="Style"
           disabled={state.readOnlyReason !== null}
           data-testid="style-panel"
-          style={{ display: 'flex', gap: 12, alignItems: 'center', height: '100%', border: 0, margin: 0, padding: 0 }}
+          className="style-panel"
         >
           <span>
             Stroke{' '}
@@ -75,7 +72,8 @@ export function StylePanel({ view }: StylePanelProps) {
                 aria-pressed={current.strokeColor === color.value}
                 title={`Stroke ${color.name}`}
                 onClick={() => pick({ strokeColor: color.value })}
-                style={swatchStyle(color.value, current.strokeColor === color.value)}
+                className={swatchClass(color.value)}
+                style={swatchColour(color.value)}
               />
             ))}
           </span>
@@ -90,7 +88,8 @@ export function StylePanel({ view }: StylePanelProps) {
                 aria-pressed={current.fillColor === color.value}
                 title={`Fill ${color.name}`}
                 onClick={() => pick({ fillColor: color.value })}
-                style={swatchStyle(color.value, current.fillColor === color.value)}
+                className={swatchClass(color.value)}
+                style={swatchColour(color.value)}
               />
             ))}
           </span>}
@@ -122,7 +121,8 @@ export function StylePanel({ view }: StylePanelProps) {
                   aria-pressed={state.selectedStickyColor === color.value}
                   title={`Sticky ${color.name}`}
                   onClick={() => pick({ stickyColor: color.value })}
-                  style={swatchStyle(color.value, state.selectedStickyColor === color.value)}
+                  className={swatchClass(color.value)}
+                  style={swatchColour(color.value)}
                 />
               ))}
             </span>
@@ -166,13 +166,11 @@ export function StylePanel({ view }: StylePanelProps) {
   )
 }
 
-function swatchStyle(color: string, pressed: boolean): CSSProperties {
-  return {
-    width: 20,
-    height: 20,
-    padding: 0,
-    marginLeft: 4,
-    background: color === 'transparent' ? 'repeating-linear-gradient(45deg, #fff 0 4px, #ddd 4px 8px)' : color,
-    border: pressed ? '2px solid #4a7bd0' : '1px solid #888',
-  }
+/** A colour swatch. The colour is data, so it stays inline; everything else about the swatch is in CSS. */
+function swatchColour(color: string): CSSProperties | undefined {
+  return color === 'transparent' ? undefined : { background: color }
+}
+
+function swatchClass(color: string): string {
+  return color === 'transparent' ? 'swatch swatch--none' : 'swatch'
 }

@@ -32,9 +32,9 @@ export function OwnerLinkDialog({ link, onDismiss }: OwnerLinkDialogProps) {
         data-testid="owner-link-value"
         value={link}
         onFocus={(event) => event.currentTarget.select()}
-        style={{ width: '100%', maxWidth: 640 }}
+        className="owner-link-dialog__value"
       />
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}>
+      <div className="owner-link-dialog__actions">
         <button type="button" data-testid="owner-link-copy" onClick={() => void copy()}>
           Copy Owner link
         </button>

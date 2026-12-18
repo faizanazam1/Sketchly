@@ -140,7 +140,7 @@ export function OwnerMenu({ secret, session, locked, replacement, onLinkReplaced
   }
 
   return (
-    <div role="group" aria-label="Owner menu" data-testid="owner-menu" style={{ position: 'relative' }}>
+    <div role="group" aria-label="Owner menu" data-testid="owner-menu" className="owner-menu">
       <button
         type="button"
         data-testid="owner-menu-toggle"
@@ -191,7 +191,7 @@ export function OwnerMenu({ secret, session, locked, replacement, onLinkReplaced
               role="group"
               aria-label="Replaced link"
               data-testid="replaced-link"
-              style={{ display: 'flex', gap: 8, alignItems: 'center', width: '100%' }}
+              className="owner-menu__link-row"
             >
               <span>New {LINK_LABEL[replacement.link]} link:</span>
               <input
@@ -200,7 +200,7 @@ export function OwnerMenu({ secret, session, locked, replacement, onLinkReplaced
                 data-testid="replaced-link-value"
                 value={replacement.url}
                 onFocus={(event) => event.currentTarget.select()}
-                style={{ flex: 1, minWidth: 0, maxWidth: 640 }}
+                className="owner-menu__link-input"
               />
               <button type="button" data-testid="replaced-link-copy" onClick={() => void copyReplacement()}>
                 Copy new link
@@ -208,11 +208,11 @@ export function OwnerMenu({ secret, session, locked, replacement, onLinkReplaced
             </div>
           )}
           {confirmingDelete && (
-            <section role="dialog" aria-labelledby="delete-board-title" data-testid="delete-dialog" style={{ width: '100%' }}>
-              <h2 id="delete-board-title" style={{ fontSize: 16, margin: '4px 0' }}>
+            <section role="dialog" aria-labelledby="delete-board-title" data-testid="delete-dialog" className="owner-menu__delete">
+              <h2 id="delete-board-title">
                 Delete this Board?
               </h2>
-              <p style={{ margin: '4px 0' }}>
+              <p>
                 Everything on the Board is removed for good, and everyone using it is disconnected. This cannot be undone.
               </p>
               <button type="button" data-testid="delete-confirm" disabled={busy} onClick={() => void deleteThisBoard()}>
@@ -245,7 +245,7 @@ function ExpiryControl({ link, expiresAt, loaded, disabled, onChange }: ExpiryCo
       ? 'Never expires'
       : `Expires ${new Date(expiresAt).toLocaleString()}`
   return (
-    <span data-testid={`expiry-${link}`} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+    <span data-testid={`expiry-${link}`} className="owner-menu__expiry">
       <span>{LINK_LABEL[link]} link:</span>
       <span data-testid={`expiry-${link}-current`}>{current}</span>
       <select

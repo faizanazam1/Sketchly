@@ -6,10 +6,22 @@
 
 **Status:** ready-for-agent
 
-- [ ] `tokens.css` and `base.css` exist and are imported once; every value in them comes from the spec's table
-- [ ] No serif text on any page (home, Board, not found, waking, full, lab), checked in screenshots
-- [ ] Buttons, inputs, selects and checkboxes share one look, with hover, active, disabled and `:focus-visible` states
+- [x] `tokens.css` and `base.css` exist and are imported once; every value in them comes from the spec's table
+- [x] No serif text on any page (home, Board, not found, waking, full, lab), checked in screenshots
+- [x] Buttons, inputs, selects and checkboxes share one look, with hover, active, disabled and `:focus-visible` states
 - [ ] `prefers-reduced-motion` sets `--duration` to 0; coarse pointers get 40 px controls
-- [ ] `lucide-react` is pinned exactly; favicon and theme colour are set
-- [ ] `docs/design.md` exists
-- [ ] All existing tests pass unchanged (unit, server, full Playwright)
+- [x] `lucide-react` is pinned exactly; favicon and theme colour are set
+- [x] `docs/design.md` exists
+- [x] All existing tests pass unchanged (unit, server, full Playwright)
+
+## Comments
+
+Built: `frontend/src/styles/tokens.css` (spec token table, plus the coarse-pointer 40 px control height and the reduced-motion `--duration: 0ms`), `frontend/src/styles/base.css` (reset, body on `--color-bg` in `--font-sans`, headings, links, labels, buttons with `.button-primary`, `.button-danger`, `.button-ghost`, text inputs, selects, textarea, checkboxes, `:focus-visible`), both imported once in `main.tsx`. `lucide-react` 1.94.0 pinned exactly. `public/favicon.svg`, favicon link and theme-colour meta in `index.html`. `docs/design.md` written.
+
+Decisions:
+- Static inline styles moved to classes with identical values (owner menu, expiry, delete dialog, owner link dialog, copy links, export, style panel, tool bar, board canvas). Swatch colours, People dots and Shape colours stay inline (runtime data). The active tool is styled by `button[aria-pressed='true']` instead of inline bold and outline.
+- Existing component CSS now uses tokens: font shorthands became `--font-sans` and `--text-md` (the 13 px UI size became 14 px), colours and radii map to the nearest token, and popover shadows use `--shadow-popover`.
+- Off-scale spacing values (6 px, 2 px margins) are unchanged; ticket 02 to 05 may move them to the scale.
+- Lab spacing: 32 px controls pushed the Participant canvas to y=647 at 1280x720, below the fold, so the drag in `e2e/lab.spec.ts` missed. Tightened lab spacing with tokens (intro max-width 100ch, top margin 12 px, Participant header top padding 0, tool bar margin 4 px); canvas now at y=578. Ticket 04 should keep the canvas within the first 590 px of a 720 px viewport.
+- Not verified in a browser: `prefers-reduced-motion` and coarse-pointer rules (CSS only), hover and active states (CSS only; default and disabled seen in screenshots), waking and full-Board screens (no screenshot; body font is global).
+- The style panel still clips on narrow screens, as on main; ticket 02 owns the tool bar.

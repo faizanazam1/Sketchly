@@ -9,8 +9,8 @@ import { type CameraState, boardToScreen, screenBoxToBoard } from './Camera'
 import { HANDLE_SIZE, handlePoints } from './handles'
 import { paintGrid } from './grid'
 import { type CanvasPalette, canvasPalette } from './palette'
-import { arrowHeadSize, paintArrow, paintShape, paintStroke } from './paint'
-import { textHeightUpperBound } from './textLayout'
+import { STICKY_SHADOW_REACH, arrowHeadSize, paintArrow, paintShape, paintStroke, roundedRectPath } from './paint'
+import { BOARD_FONT_FAMILY, textHeightUpperBound } from './textLayout'
 
 export { arrowHeadSize } from './paint'
 
@@ -168,8 +168,9 @@ export function paintedBounds(shape: Shape): Box {
   if (shape.kind === 'arrow') return inflate(shape, arrowHeadSize(shape.strokeWidth) + shape.strokeWidth / 2)
   if (shape.kind === 'text' || shape.kind === 'sticky') {
     // Text wraps and can run past the box's height, so the bounds take the text's upper bound.
+    // A sticky note's soft shadow reaches a few units past its card.
     const height = Math.max(shape.height, textHeightUpperBound(shape.text, shape.width, shape.fontSize))
-    return inflate({ x: shape.x, y: shape.y, width: shape.width, height }, 1)
+    return inflate({ x: shape.x, y: shape.y, width: shape.width, height }, shape.kind === 'sticky' ? STICKY_SHADOW_REACH : 1)
   }
   const half = shape.strokeWidth / 2
   return {
@@ -373,14 +374,15 @@ export class Renderer {
     ctx.lineWidth = 1
     ctx.fill()
     ctx.stroke()
-    ctx.font = '12px system-ui, sans-serif'
+    ctx.font = `600 11px ${BOARD_FONT_FAMILY}`
     ctx.textBaseline = 'middle'
     const label = remoteLabel(remote)
-    const width = ctx.measureText(label).width + 8
+    const width = ctx.measureText(label).width + 12
     ctx.fillStyle = remote.colour
-    ctx.fillRect(12, 14, width, LABEL_HEIGHT_PX)
+    roundedRectPath(ctx, 12, 14, width, LABEL_HEIGHT_PX, 6)
+    ctx.fill()
     ctx.fillStyle = '#ffffff'
-    ctx.fillText(label, 16, 23)
+    ctx.fillText(label, 18, 14 + LABEL_HEIGHT_PX / 2)
     ctx.restore()
   }
 

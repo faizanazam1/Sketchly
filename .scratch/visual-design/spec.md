@@ -9,7 +9,7 @@ Sketchly works, but its interface is almost unstyled: browser-default buttons an
 Modern but quiet, in the way current whiteboard tools look: the Board is the page, and the controls float lightly
 over it. Simple and natural still come first.
 
-- **Do:** one modern type family (Inter), warm neutral greys, one indigo accent, hairline borders, generous corner
+- **Do:** one modern type family (Plus Jakarta Sans), warm neutral greys, one teal accent with a single teal-to-blue gradient, hairline borders, generous corner
   radii, soft neutral shadows on floating things, simple line icons, short hover and press transitions.
 - **Don't:** gradients on controls, glass or blur effects, coloured or heavy shadows, glowing effects, bouncy or
   long animations, emoji, decorative illustrations, more than one accent colour.
@@ -21,7 +21,7 @@ Every colour, size and radius in the app's CSS comes from these custom propertie
 
 | Token | Value | Use |
 | --- | --- | --- |
-| `--font-sans` | `"Inter Variable", Inter, system-ui, …` (Inter is self-hosted from `@fontsource-variable/inter`) | All UI text |
+| `--font-sans` | `"Plus Jakarta Sans Variable", system-ui, …` (self-hosted from `@fontsource-variable/plus-jakarta-sans`) | All UI text, and Board text (canvas, text box, SVG export) |
 | `--font-mono` | `ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace` | Links, queue items |
 | `--text-xs` / `--text-sm` / `--text-md` / `--text-lg` / `--text-xl` / `--text-display` | 11 / 12 / 14 / 16 / 24 / 44 px | Section labels / small / UI / body / titles / home title |
 | `--color-bg` | `#f4f3ef` | Page background around the Board card |
@@ -30,7 +30,8 @@ Every colour, size and radius in the app's CSS comes from these custom propertie
 | `--color-border` / `--color-border-strong` | `#e6e3dd` / `#d6d2ca` | Hairline borders / hovered borders |
 | `--color-grid` | `#d3cec5` | The Board's dot grid |
 | `--color-text` / `--color-text-muted` | `#1b1a18` / `#6c675f` | Primary / secondary text (AA on surface and bg) |
-| `--color-accent` / `--color-accent-hover` / `--color-accent-soft` | `#4f46e5` / `#4338ca` / `#eef0ff` | Active tool, primary button, focus, selection |
+| `--color-accent` / `--color-accent-hover` / `--color-accent-soft` | `#0e7490` / `#155e75` / `#e4f4f5` | Focus, selection, links, pressed toggles |
+| `--gradient-accent` / `--gradient-accent-hover` | `linear-gradient(135deg, #0e7f74, #2563eb)` / `#0b6b62 → #1d4ed8` | Only the brand mark, primary buttons and the active tool |
 | `--color-success` / `--color-warning` / `--color-danger` | `#2f8a4c` / `#a86a00` / `#c2412d` | Status dots, notices, destructive actions |
 | `--radius-sm` / `--radius-md` / `--radius-lg` / `--radius-pill` | 8 / 12 / 16 / 999 px | Controls / cards and notices / the Board card and dialogs / chips |
 | `--space-1` … `--space-6` | 4 / 8 / 12 / 16 / 24 / 32 px | Spacing scale |
@@ -42,7 +43,7 @@ Every colour, size and radius in the app's CSS comes from these custom propertie
 ## Layout of the Board page
 
 ```text
- [■ Sketchly] (● Connected)                         [🔗 Copy Edit link] [👁 Copy View link] [Owner ⌄]   header, 60 px, no bar
+ [■ Sketchly] (● Offline…, only when not connected) [🔗 Copy Edit link] [👁 Copy View link] [Owner ⌄]   header, 60 px, no bar
 ╭──────────────────────────────────────────────────────────────────────────────────────────╮
 │                         ( notices, top centre, when present )                ╭ People ╮ │
 │                                                                              │ ● You  │ │
@@ -69,7 +70,7 @@ Every colour, size and radius in the app's CSS comes from these custom propertie
 - Existing e2e assertions are not weakened or removed. If a control moves into a popover, a spec may add one step that opens the popover; nothing else in the spec changes.
 - Exports (PNG and SVG) look exactly as before: no grid, no UI colours.
 - Text and icons meet WCAG AA contrast. Every interactive element has a visible `:focus-visible` ring (2px accent outline, 2px offset). Hit targets are at least 32 px, 40 px on coarse pointers.
-- Icons come from `lucide-react`, pinned to an exact version, 18 px, stroke width 1.75. The only other UI dependency is the self-hosted Inter font (`@fontsource-variable/inter`). No UI library or CSS framework.
+- Icons come from `lucide-react`, pinned to an exact version, 18 px, stroke width 1.75. The only other UI dependency is the self-hosted Plus Jakarta Sans font (`@fontsource-variable/plus-jakarta-sans`). No UI library or CSS framework.
 - Styles live in plain CSS files next to their components, using the tokens; inline `style={{…}}` is removed except for values computed at runtime (positions, Participant colours).
 - No dark mode in this work.
 

@@ -11,7 +11,7 @@ export interface CanvasPalette {
 }
 
 export const FALLBACK_PALETTE: CanvasPalette = {
-  accent: '#4f46e5',
+  accent: '#0e7490',
   grid: '#d3cec5',
   surface: '#ffffff',
 }

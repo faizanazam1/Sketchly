@@ -84,6 +84,44 @@ export async function canvasPixels(page: Page): Promise<string> {
   })
 }
 
+/**
+ * Largest per-channel difference two paints of the same Board may show at one pixel. Curved edges
+ * (rounded corners, ellipses) cut by a repaint clip are anti-aliased a little differently from the
+ * same edges painted whole: a few levels at single pixels. Paint left behind by a moved Shape
+ * differs by far more than this.
+ */
+export const ANTIALIAS_TOLERANCE = 64
+
+/**
+ * Compare the canvas as painted now with a full repaint of the same state. Returns how many pixels
+ * differ by more than `ANTIALIAS_TOLERANCE`: 0 means the incremental paints left nothing stale.
+ */
+export async function pixelsChangedByFullRepaint(page: Page): Promise<number> {
+  return page.evaluate(async (tolerance) => {
+    const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
+    const canvas = document.querySelector('canvas[data-testid="board-canvas"]') as HTMLCanvasElement
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('no canvas context')
+    await frame()
+    await frame()
+    const before = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+    window.__sketchly?.repaintAll()
+    await frame()
+    await frame()
+    const after = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+    let changed = 0
+    for (let i = 0; i < before.length; i += 4) {
+      for (let channel = 0; channel < 4; channel++) {
+        if (Math.abs(before[i + channel] - after[i + channel]) > tolerance) {
+          changed++
+          break
+        }
+      }
+    }
+    return changed
+  }, ANTIALIAS_TOLERANCE)
+}
+
 /** Paint everything on the next frame, as a reference for incremental paints. */
 export async function repaintAllAndWait(page: Page): Promise<void> {
   await page.evaluate(() => window.__sketchly?.repaintAll())

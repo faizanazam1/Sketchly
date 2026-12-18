@@ -3,8 +3,8 @@
  * The values are the table in .scratch/visual-design/spec.md; change them there and in docs/design.md together.
  */
 :root {
-  --font-sans: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
-    sans-serif;
+  --font-sans: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
   --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
 
   --text-xs: 11px;
@@ -22,9 +22,12 @@
   --color-grid: #d3cec5;
   --color-text: #1b1a18;
   --color-text-muted: #6c675f;
-  --color-accent: #4f46e5;
-  --color-accent-hover: #4338ca;
-  --color-accent-soft: #eef0ff;
+  --color-accent: #0e7490;
+  --color-accent-hover: #155e75;
+  --color-accent-soft: #e4f4f5;
+  /* The one gradient: teal into blue. Only on the brand mark, primary buttons and the active tool. */
+  --gradient-accent: linear-gradient(135deg, #0e7f74 0%, #2563eb 100%);
+  --gradient-accent-hover: linear-gradient(135deg, #0b6b62 0%, #1d4ed8 100%);
   --color-success: #2f8a4c;
   --color-warning: #a86a00;
   --color-danger: #c2412d;

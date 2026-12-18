@@ -11,7 +11,7 @@ vi.mock('../canvas/grid', async (importOriginal) => {
 })
 
 const GRID_COLOUR = '#d3cec5'
-const ACCENT = '#4f46e5'
+const ACCENT = '#0e7490'
 
 function sampleShapes() {
   const board = new BoardModel()
@@ -32,6 +32,7 @@ function recordingContext() {
     beginPath: vi.fn(),
     moveTo: vi.fn(),
     lineTo: vi.fn(),
+    arcTo: vi.fn(),
     closePath: vi.fn(),
     rect: vi.fn(),
     ellipse: vi.fn(),

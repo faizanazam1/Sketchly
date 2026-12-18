@@ -165,6 +165,12 @@ export class BoardView {
       this.scheduleDraw()
     })
     this.resizeObserver.observe(canvas)
+    // Board text is set in the bundled font. Text painted before it finished loading used a
+    // fallback face, so repaint everything once the font is in.
+    document.fonts?.addEventListener('loadingdone', () => this.repaintAll(), { signal })
+    void document.fonts?.ready.then(() => {
+      if (!signal.aborted) this.repaintAll()
+    })
     this.scheduleDraw()
   }
 

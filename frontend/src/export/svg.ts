@@ -1,8 +1,8 @@
 import { freehandBoardPoints } from '../board/freehand'
 import type { Shape } from '../board/types'
-import { arrowHeadPoints } from '../canvas/paint'
-import { strokeOutline } from '../canvas/strokes'
-import { TEXT_PADDING, lineHeightOf, wrapText } from '../canvas/textLayout'
+import { STICKY_RADIUS, STICKY_SHADOW, arrowHeadPoints, arrowShaftEnd, rectangleRadius } from '../canvas/paint'
+import { outlinePathData, strokeOutline } from '../canvas/strokes'
+import { BOARD_FONT_FAMILY, TEXT_PADDING, lineHeightOf, wrapText } from '../canvas/textLayout'
 import { type ExportArea, exportArea } from './bounds'
 
 /**
@@ -17,10 +17,11 @@ export interface SvgOptions {
   readonly measureText?: TextMeasure
 }
 
-/** Average glyph width of a sans-serif face, in em. Used only when no measure is given. */
+/** Average glyph width of the Board face, in em. Used only when no measure is given. */
 const APPROXIMATE_GLYPH_EM = 0.6
 
-const STICKY_EDGE = 'rgba(0, 0, 0, 0.15)'
+/** Id of the shadow filter sticky notes use. Defined once, only when the export has a sticky note. */
+const STICKY_SHADOW_ID = 'sticky-shadow'
 
 /**
  * An SVG document drawing the given Shapes in stacking order. Built from Shape values only, with no
@@ -30,6 +31,7 @@ export function boardToSvg(shapes: readonly Shape[], options: SvgOptions): strin
   const area = exportArea(shapes)
   const measure = options.measureText ?? approximateMeasure
   const body: string[] = []
+  if (shapes.some((shape) => shape.kind === 'sticky')) body.push(stickyShadowFilter())
   if (options.background) body.push(backgroundRect(area))
   for (const shape of shapes) {
     const markup = shapeToSvg(shape, measure)
@@ -49,6 +51,15 @@ function approximateMeasure(line: string, fontSize: number): number {
   return [...line].length * fontSize * APPROXIMATE_GLYPH_EM
 }
 
+/** The sticky note shadow as an SVG filter: the canvas's offset layers, as drop shadows. */
+function stickyShadowFilter(): string {
+  const shadows = STICKY_SHADOW.map(
+    (layer) =>
+      `<feDropShadow dx="0" dy="${layer.dy}" stdDeviation="${layer.grow + 1}" flood-color="#1b1a18" flood-opacity="0.08"/>`,
+  ).join('')
+  return `<defs><filter id="${STICKY_SHADOW_ID}" x="-10%" y="-10%" width="120%" height="130%">${shadows}</filter></defs>`
+}
+
 function backgroundRect(area: ExportArea): string {
   return `<rect x="${area.x}" y="${area.y}" width="${area.width}" height="${area.height}" fill="#ffffff"/>`
 }
@@ -56,7 +67,7 @@ function backgroundRect(area: ExportArea): string {
 function shapeToSvg(shape: Shape, measure: TextMeasure): string {
   switch (shape.kind) {
     case 'rectangle':
-      return `<rect ${boxAttributes(shape)} ${paintAttributes(shape)}/>`
+      return `<rect ${boxAttributes(shape)} rx="${num(rectangleRadius(shape.width, shape.height))}" ${paintAttributes(shape)} stroke-linejoin="round"/>`
     case 'ellipse': {
       const cx = shape.x + shape.width / 2
       const cy = shape.y + shape.height / 2
@@ -65,23 +76,28 @@ function shapeToSvg(shape: Shape, measure: TextMeasure): string {
     case 'freehand': {
       const outline = strokeOutline(freehandBoardPoints(shape), shape.strokeWidth, true)
       if (outline.length === 0) return ''
-      const d = outline.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${num(x)} ${num(y)}`).join(' ') + ' Z'
+      const d = outlinePathData(outline, num)
       return `<path d="${d}" fill="${escapeXml(shape.strokeColor)}"/>`
     }
     case 'arrow': {
       const [tip, left, right] = arrowHeadPoints(shape.start, shape.end, shape.strokeWidth)
+      const shaftEnd = arrowShaftEnd(shape.start, shape.end, shape.strokeWidth)
+      const color = escapeXml(shape.strokeColor)
       const line =
-        `<line x1="${num(shape.start.x)}" y1="${num(shape.start.y)}" x2="${num(shape.end.x)}" y2="${num(shape.end.y)}" ` +
-        `stroke="${escapeXml(shape.strokeColor)}" stroke-width="${num(shape.strokeWidth)}"/>`
+        `<line x1="${num(shape.start.x)}" y1="${num(shape.start.y)}" x2="${num(shaftEnd.x)}" y2="${num(shaftEnd.y)}" ` +
+        `stroke="${color}" stroke-width="${num(shape.strokeWidth)}" stroke-linecap="round"/>`
       const points = [tip, left, right].map((p) => `${num(p.x)},${num(p.y)}`).join(' ')
-      return `${line}<polygon points="${points}" fill="${escapeXml(shape.strokeColor)}"/>`
+      return (
+        `${line}<polygon points="${points}" fill="${color}" stroke="${color}" ` +
+        `stroke-width="${num(Math.max(1, shape.strokeWidth / 2))}" stroke-linejoin="round"/>`
+      )
     }
     case 'text':
       return textToSvg(shape.x, shape.y, shape.width, shape.fontSize, shape.text, shape.strokeColor, measure)
     case 'sticky': {
       const box =
         `<rect x="${num(shape.x)}" y="${num(shape.y)}" width="${num(shape.width)}" height="${num(shape.height)}" ` +
-        `fill="${escapeXml(shape.stickyColor)}" stroke="${STICKY_EDGE}" stroke-width="1"/>`
+        `rx="${STICKY_RADIUS}" fill="${escapeXml(shape.stickyColor)}" filter="url(#${STICKY_SHADOW_ID})"/>`
       const text = textToSvg(shape.x, shape.y, shape.width, shape.fontSize, shape.text, shape.strokeColor, measure)
       return box + text
     }
@@ -119,7 +135,7 @@ function textToSvg(
     .map((line, i) => `<tspan x="${num(left)}" y="${num(top + i * lineHeight)}">${escapeXml(line)}</tspan>`)
     .join('')
   return (
-    `<text font-family="sans-serif" font-size="${num(fontSize)}" fill="${escapeXml(color)}" ` +
+    `<text font-family="${escapeXml(BOARD_FONT_FAMILY)}" font-size="${num(fontSize)}" fill="${escapeXml(color)}" ` +
     `dominant-baseline="text-before-edge" xml:space="preserve">${tspans}</text>`
   )
 }

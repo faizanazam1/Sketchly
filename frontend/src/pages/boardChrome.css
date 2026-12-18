@@ -35,7 +35,7 @@
 }
 
 .board-header__home:hover .brand__mark {
-  background: var(--color-accent-hover);
+  background: var(--gradient-accent-hover);
 }
 
 .board-header > .connection-status {

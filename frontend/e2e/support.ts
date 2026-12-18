@@ -31,6 +31,17 @@ export async function copyViewLink(page: Page): Promise<string> {
   return page.evaluate(() => navigator.clipboard.readText())
 }
 
+/**
+ * Open the Export popover, which holds the format, background and scale controls and the download button.
+ * Does nothing when it is already open.
+ */
+export async function openExport(page: Page): Promise<void> {
+  if ((await page.getByTestId('export-download').count()) === 0) {
+    await page.getByRole('button', { name: 'Export', exact: true }).click()
+  }
+  await expect(page.getByTestId('export-download')).toBeVisible()
+}
+
 /** The canvas's position on the page, in CSS pixels. */
 export async function canvasBox(page: Page): Promise<Box> {
   const box = await page.getByTestId('board-canvas').boundingBox()

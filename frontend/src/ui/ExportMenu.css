@@ -1,0 +1,55 @@
+/* The Export button in the tool bar sits at the right end of the row. */
+.export-menu {
+  flex: none;
+  margin-left: auto;
+  padding-left: var(--space-2);
+}
+
+/* The popover card. It is fixed to the viewport (placed from the button in ExportMenu.tsx). */
+.export-popover {
+  position: fixed;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 264px;
+  max-width: calc(100vw - 16px);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-popover);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+}
+
+.export-popover label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.export-popover select {
+  width: 120px;
+}
+
+/* The Background checkbox row reads from the left, like the other rows read from the label. */
+.export-popover label:has(input[type='checkbox']) {
+  justify-content: flex-start;
+}
+
+.export-popover__download {
+  width: 100%;
+}
+
+.export-popover__hint {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.export-popover__error {
+  color: var(--color-danger);
+  font-size: var(--text-sm);
+}

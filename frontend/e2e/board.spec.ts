@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './fixtures'
-import { createBoard } from './support'
+import { canvasBox, createBoard } from './support'
 
 /** Draw a rectangle with a press, drag and release on the Board canvas, using the Rectangle tool. */
 async function drawRectangle(page: Page): Promise<void> {
@@ -112,9 +112,8 @@ test('Delete removes the selected rectangle in both tabs', async ({ page, browse
 })
 
 test('box selection, delete and undo restore several rectangles in one step', async ({ page }) => {
-  await page.goto('/')
-  await page.getByRole('button', { name: 'Create Board' }).click()
-  await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'connected')
+  // createBoard also dismisses the Owner link dialog, which would otherwise cover the top of the canvas.
+  await createBoard(page)
   await page.keyboard.press('r')
   await drag(page, { x: 100, y: 100 }, { x: 220, y: 160 })
   await drag(page, { x: 300, y: 100 }, { x: 420, y: 160 })
@@ -161,4 +160,20 @@ test('dragging a resize handle changes the rectangle size and undo restores it',
 test('an unknown link shows "This Board doesn\'t exist"', async ({ page }) => {
   await page.goto('/board#AAAAAAAAAAAAAAAAAAAAAA')
   await expect(page.getByRole('heading', { name: "This Board doesn't exist" })).toBeVisible()
+})
+
+test('the canvas keeps its position and size when the page connects', async ({ page, browser }) => {
+  const editUrl = await createBoard(page)
+  const fresh = await browser.newContext()
+  try {
+    const tab = await fresh.newPage()
+    await tab.goto(editUrl ?? '/')
+    // The canvas appears as the page loads; the status may still say "Connecting...".
+    await expect(tab.getByTestId('board-canvas')).toBeVisible()
+    const before = await canvasBox(tab)
+    await expect(tab.getByTestId('connection-status')).toHaveAttribute('data-status', 'connected')
+    expect(await canvasBox(tab)).toEqual(before)
+  } finally {
+    await fresh.close()
+  }
 })

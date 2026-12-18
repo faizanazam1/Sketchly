@@ -2,7 +2,7 @@
 import { readFile } from 'node:fs/promises'
 import type { Browser } from '@playwright/test'
 import { expect, test, type Page } from './fixtures'
-import { canvasBox, copyViewLink, createBoard } from './support'
+import { canvasBox, copyViewLink, createBoard, openExport } from './support'
 
 /** Shapes of every kind, a bound arrow, and text with XML-significant characters. */
 async function drawEveryKind(page: Page): Promise<void> {
@@ -54,6 +54,7 @@ async function drawEveryKind(page: Page): Promise<void> {
 
 /** Click Export and return the bytes of the file the browser downloads. */
 async function downloadExport(page: Page): Promise<Buffer> {
+  await openExport(page)
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-download').click()])
   const path = await download.path()
   return readFile(path)
@@ -78,6 +79,7 @@ test('PNG and SVG downloads are produced and are non-empty', async ({ page }) =>
   await createBoard(page)
   await drawEveryKind(page)
 
+  await openExport(page)
   await page.getByTestId('export-format').selectOption('svg')
   const svg = await downloadExport(page)
   expect(svg.length).toBeGreaterThan(0)
@@ -93,6 +95,7 @@ test('the 2x PNG has double the pixel width and height of the 1x PNG', async ({ 
   await createBoard(page)
   await drawEveryKind(page)
 
+  await openExport(page)
   const one = pngSize(await downloadExport(page))
   await page.getByTestId('export-scale').selectOption('2')
   const two = pngSize(await downloadExport(page))
@@ -104,6 +107,7 @@ test('the 2x PNG has double the pixel width and height of the 1x PNG', async ({ 
 test('the SVG has one element per Shape kind and escapes its text', async ({ page }) => {
   await createBoard(page)
   await drawEveryKind(page)
+  await openExport(page)
   await page.getByTestId('export-format').selectOption('svg')
   const svg = (await downloadExport(page)).toString('utf8')
 
@@ -137,6 +141,7 @@ test('with a Shape selected, the export covers only the selection', async ({ pag
   await page.mouse.click(box.x + 100, box.y + 80)
   await expect.poll(() => page.evaluate(() => window.__sketchly?.selectedIds().length)).toBe(1)
 
+  await openExport(page)
   await page.getByTestId('export-format').selectOption('svg')
   const svg = (await downloadExport(page)).toString('utf8')
   expect(svg).toContain('#e03131')
@@ -162,6 +167,7 @@ test('a Viewer can export the Board they are watching', async ({ page, browser }
 
 test('an empty Board disables Export and says why', async ({ page }) => {
   await createBoard(page)
+  await openExport(page)
   await expect(page.getByTestId('export-download')).toBeDisabled()
   await expect(page.getByTestId('export-hint')).toBeVisible()
 })

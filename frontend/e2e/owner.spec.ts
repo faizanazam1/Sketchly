@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './fixtures'
-import { copyViewLink, createBoard, shapeCount } from './support'
+import { copyViewLink, createBoard, openExport, shapeCount } from './support'
 
 /** Open the Owner menu panel, unless it is already open. */
 async function openOwnerMenu(page: Page): Promise<void> {
@@ -67,6 +67,7 @@ test('the Owner locks in one tab: an editor tab disables its tools and shows Loc
     await expect(editorPage.getByTestId('tool-rectangle')).toBeDisabled()
     await expect(editorPage.getByTestId('tool-select')).toBeEnabled()
     // Export still works on a Locked Board.
+    await openExport(editorPage)
     await expect(editorPage.getByTestId('export-download')).toBeEnabled()
     await expect(viewerPage.getByTestId('locked-indicator')).toBeVisible()
 

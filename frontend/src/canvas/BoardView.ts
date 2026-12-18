@@ -25,6 +25,7 @@ import {
 } from './Camera'
 import { ARROW_DRAFT_SLACK, Renderer, type Scene, draftBounds, paintedBounds, remoteOverlayBox } from './Renderer'
 import { TextEditor } from './TextEditor'
+import './canvas.css'
 
 /** What the toolbar shows. Replaced (not mutated) on every change. */
 export interface ViewState {

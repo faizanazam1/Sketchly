@@ -25,11 +25,20 @@ from psycopg_pool import AsyncConnectionPool
 from pycrdt import Doc
 
 from sketchly import awareness, boards_repo
+from sketchly.config import DEFAULT_MAX_BOARD_BYTES, DEFAULT_MAX_PARTICIPANTS
 
 logger = logging.getLogger(__name__)
 
 # Outgoing frames: bytes are binary y-protocols messages, str is a JSON control message.
 Frame = bytes | str
+
+# Updates are size-checked with the cheap estimate while the Board is below this fraction of its
+# limit; within the rest of the limit the exact size is measured (see LiveBoard.try_apply).
+NEAR_LIMIT_FRACTION = 0.1
+
+
+class BoardFull(Exception):
+    """A join was refused because the Board already has its maximum number of Participants."""
 
 
 @dataclass(eq=False)
@@ -61,6 +70,11 @@ class LiveBoard:
     retire_task: asyncio.Task[None] | None = None
     # Latest awareness entry per client ID: (clock, encoded entry). Presence only; never saved.
     presence: dict[int, tuple[int, bytes]] = field(default_factory=dict)
+    # Estimate of size_bytes(). Exact at load and at each snapshot; grown by each applied update's
+    # length in between, and replaced by the exact value whenever the exact size is measured.
+    size_estimate: int = 0
+    # True once the Board's size has reached the limit (it is then read-only for Editors).
+    over_limit: bool = False
 
     def apply_update(self, update: bytes) -> None:
         """Apply one update to the live copy and queue it for the update log."""
@@ -71,7 +85,38 @@ class LiveBoard:
         """Board size: the length of the encoded full state of the live copy."""
         return len(self.doc.get_update())
 
-    def broadcast(self, sender: Participant, frame: Frame) -> None:
+    def measure(self, limit: int) -> None:
+        """Set the size from the exact encoded state, e.g. after loading."""
+        self.size_estimate = self.size_bytes()
+        self.over_limit = self.size_estimate >= limit
+
+    def try_apply(self, update: bytes, limit: int) -> bool:
+        """Apply `update` only if the Board stays within `limit` bytes; return whether it applied.
+
+        While the estimate plus the update is well below the limit, the estimate decides. Near the
+        limit the exact size is measured instead: the update is applied to a copy of the live state,
+        so a refused update never touches this copy. Applied updates are queued as `apply_update`
+        queues them.
+        """
+        if self.size_estimate + len(update) > limit * (1 - NEAR_LIMIT_FRACTION):
+            exact = self._size_after(update)
+            if exact > limit:
+                return False
+            self.size_estimate = exact
+        else:
+            self.size_estimate += len(update)
+        self.apply_update(update)
+        self.over_limit = self.size_estimate >= limit
+        return True
+
+    def _size_after(self, update: bytes) -> int:
+        trial: Doc[Any] = Doc()
+        trial.apply_update(self.doc.get_update())
+        trial.apply_update(update)
+        return len(trial.get_update())
+
+    def broadcast(self, sender: Participant | None, frame: Frame) -> None:
+        """Send `frame` to every connection except `sender`; `sender=None` sends to all."""
         for participant in self.participants:
             if participant is not sender:
                 participant.outbox.put_nowait(frame)
@@ -122,10 +167,14 @@ class LiveBoards:
         *,
         flush_interval_seconds: float = 1.0,
         compaction_threshold: int = 500,
+        max_board_bytes: int = DEFAULT_MAX_BOARD_BYTES,
+        max_participants: int = DEFAULT_MAX_PARTICIPANTS,
     ) -> None:
         self._pool = pool
         self._flush_interval = flush_interval_seconds
         self._compaction_threshold = compaction_threshold
+        self.max_board_bytes = max_board_bytes
+        self.max_participants = max_participants
         self._boards: dict[uuid.UUID, LiveBoard] = {}
         self._flusher: asyncio.Task[None] | None = None
         self._retiring: set[asyncio.Task[None]] = set()
@@ -172,7 +221,14 @@ class LiveBoards:
             live.broadcast_all(json.dumps({"type": "lock", "locked": locked}))
 
     async def join(self, board_id: uuid.UUID, participant: Participant) -> LiveBoard:
+        """Add a connection to the Board, loading the live copy if needed.
+
+        Raises BoardFull, adding nothing, when the Board already has `max_participants` connections.
+        The check and the add happen before any await, so concurrent joins cannot overfill a Board.
+        """
         live = self._boards.get(board_id)
+        if live is not None and len(live.participants) >= self.max_participants:
+            raise BoardFull(str(board_id))
         if live is None:
             live = LiveBoard(board_id=board_id)
             self._boards[board_id] = live
@@ -236,6 +292,7 @@ class LiveBoards:
                 live.doc.apply_update(update)
             live.last_seq = updates[-1][0] if updates else 0
             live.log_count = len(updates)
+            live.measure(self.max_board_bytes)
             live.loaded = True
 
     async def _checkpoint(self, live: LiveBoard, *, snapshot: bool) -> None:
@@ -250,6 +307,8 @@ class LiveBoards:
                 async with self._pool.connection() as conn:
                     await boards_repo.save_snapshot(conn, live.board_id, state, live.last_seq)
                 live.log_count = 0
+                # The snapshot has the exact size, so the estimate is reset to it.
+                live.size_estimate = len(state)
 
     async def _write_pending(self, live: LiveBoard) -> None:
         if not live.pending:

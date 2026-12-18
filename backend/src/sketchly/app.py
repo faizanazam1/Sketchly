@@ -7,6 +7,7 @@ from typing import cast
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from psycopg_pool import AsyncConnectionPool
 
 from sketchly import boards_repo
@@ -15,12 +16,18 @@ from sketchly.db import create_pool
 from sketchly.live import LiveBoards
 from sketchly.owner import router as owner_router
 from sketchly.secrets_util import hash_secret, new_secret
+from sketchly.storage import StorageGate
 from sketchly.ws import router as ws_router
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings if settings is not None else load_settings()
     pool = create_pool(settings.database_url)
+    storage = StorageGate(
+        pool,
+        limit_bytes=settings.db_size_limit_bytes,
+        cache_seconds=settings.db_size_cache_seconds,
+    )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -29,9 +36,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             pool,
             flush_interval_seconds=settings.flush_interval_seconds,
             compaction_threshold=settings.compaction_threshold,
+            max_board_bytes=settings.max_board_bytes,
+            max_participants=settings.max_participants,
         )
         app.state.pool = pool
         app.state.live_boards = live_boards
+        app.state.storage = storage
         live_boards.start()
         try:
             yield
@@ -53,8 +63,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def health() -> dict[str, str]:
         return {"status": "ok"}
 
-    @app.post("/api/boards", status_code=201)
-    async def create_board(request: Request) -> dict[str, str]:
+    @app.post("/api/boards", status_code=201, response_model=None)
+    async def create_board(request: Request) -> dict[str, str] | JSONResponse:
+        gate = cast(StorageGate, request.app.state.storage)
+        if await gate.creation_paused():
+            return JSONResponse(status_code=503, content={"error": "storage_full"})
         board_id = uuid.uuid4()
         edit_secret, view_secret, owner_secret = new_secret(), new_secret(), new_secret()
         pool = cast(AsyncConnectionPool, request.app.state.pool)

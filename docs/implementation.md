@@ -248,3 +248,28 @@ What exists after ticket 02, and where it departs from the text above:
   - `frontend/src/api.test.ts`: `setBoardLocked` sends the secret only in the header.
   - `frontend/e2e/owner.spec.ts`: the dialog is shown once; the menu appears in the creating browser and when opening the Owner link; the lock in one tab disables an editor's tools in another, export stays on, and unlock restores them.
   - e2e helpers: `createBoard` (`e2e/support.ts`) returns the Board page address after dismissing the Owner dialog. `copyViewLink` reads the View link from the clipboard.
+
+## Implementation status (ticket 14)
+
+- Configuration (environment, read in `backend/src/sketchly/config.py`):
+  - `MAX_BOARD_BYTES`: largest encoded full state of one Board, default 40 MB (`40 * 1024 * 1024`).
+  - `MAX_PARTICIPANTS`: concurrent connections (Editors and Viewers) per Board, default 10.
+  - `DB_SIZE_LIMIT_BYTES`: database size above which `POST /api/boards` pauses, default 800 MB.
+  - `DB_SIZE_CACHE_SECONDS`: how long a `pg_database_size` reading is reused, default 30.
+- Board size (`LiveBoard.try_apply` in `live.py`): an Editor's update is applied only if the Board stays within the limit.
+  The size is estimated: exact at load and at each snapshot, then grown by each applied update's length. While the estimate
+  plus the update is below 90% of the limit, the estimate decides. Above that, the exact size is measured by applying the
+  update to a copy of the live state, so a refused update never touches the live copy.
+- A refused update gets `refused` / `too_large` and is not applied, broadcast or logged. When the Board reaches the limit
+  (size at or over it), every connection gets `overLimit: true`; the session message carries `overLimit` on connect.
+- Participant limit: the join is refused before the session message when the Board has `MAX_PARTICIPANTS` connections, and
+  the socket is closed with 4409. The check and the add happen before any await, so concurrent joins cannot overfill a Board.
+- Creation pause: `storage.py` (`StorageGate`) reads `pg_database_size(current_database())`, cached for
+  `DB_SIZE_CACHE_SECONDS`. Above the limit, `POST /api/boards` returns 503 `{"error":"storage_full"}`.
+- Client: close 4409 shows the "This Board is full" screen (`pages/BoardFullScreen.tsx`, `data-testid="board-full"`). An
+  over-limit Board sets the read-only reason "This Board is full (40 MB limit) and is now read-only" through
+  `BoardView.setReadOnlyReason`; `pages/readOnlyReason.ts` picks the reason (over-limit takes precedence over Viewer).
+  The home page shows "New Boards can't be created right now: storage is nearly full" on `storage_full`.
+- Tests: `frontend/tests/server/limits.test.ts` (a dedicated server with small limits), `backend/tests/test_limits.py`
+  (creation threshold; overLimit at the exact limit and refusal of the next update), `frontend/e2e/limits.spec.ts`
+  (the 11th tab; over-limit read-only through a routed socket).

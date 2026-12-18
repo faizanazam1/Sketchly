@@ -7,6 +7,10 @@ DEFAULT_DATABASE_URL = "postgresql://postgres:postgres@localhost:5432/sketchly"
 DEFAULT_CORS_ORIGINS = "http://localhost:5173"
 DEFAULT_FLUSH_INTERVAL_SECONDS = 1.0
 DEFAULT_COMPACTION_THRESHOLD = 500
+DEFAULT_MAX_BOARD_BYTES = 40 * 1024 * 1024
+DEFAULT_MAX_PARTICIPANTS = 10
+DEFAULT_DB_SIZE_LIMIT_BYTES = 800 * 1024 * 1024
+DEFAULT_DB_SIZE_CACHE_SECONDS = 30.0
 
 
 def sqlalchemy_url(database_url: str) -> str:
@@ -27,6 +31,14 @@ class Settings:
     cors_origins: list[str]
     flush_interval_seconds: float = DEFAULT_FLUSH_INTERVAL_SECONDS
     compaction_threshold: int = DEFAULT_COMPACTION_THRESHOLD
+    # Largest encoded full state a Board may have (MAX_BOARD_BYTES).
+    max_board_bytes: int = DEFAULT_MAX_BOARD_BYTES
+    # Concurrent connections (Editors and Viewers) allowed on one Board (MAX_PARTICIPANTS).
+    max_participants: int = DEFAULT_MAX_PARTICIPANTS
+    # Board creation pauses once the database is larger than this (DB_SIZE_LIMIT_BYTES).
+    db_size_limit_bytes: int = DEFAULT_DB_SIZE_LIMIT_BYTES
+    # How long a database size reading is reused (DB_SIZE_CACHE_SECONDS).
+    db_size_cache_seconds: float = DEFAULT_DB_SIZE_CACHE_SECONDS
 
 
 def load_settings() -> Settings:
@@ -39,5 +51,11 @@ def load_settings() -> Settings:
         ),
         compaction_threshold=int(
             os.environ.get("COMPACTION_THRESHOLD", DEFAULT_COMPACTION_THRESHOLD)
+        ),
+        max_board_bytes=int(os.environ.get("MAX_BOARD_BYTES", DEFAULT_MAX_BOARD_BYTES)),
+        max_participants=int(os.environ.get("MAX_PARTICIPANTS", DEFAULT_MAX_PARTICIPANTS)),
+        db_size_limit_bytes=int(os.environ.get("DB_SIZE_LIMIT_BYTES", DEFAULT_DB_SIZE_LIMIT_BYTES)),
+        db_size_cache_seconds=float(
+            os.environ.get("DB_SIZE_CACHE_SECONDS", DEFAULT_DB_SIZE_CACHE_SECONDS)
         ),
     )

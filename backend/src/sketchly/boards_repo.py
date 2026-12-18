@@ -31,6 +31,15 @@ async def insert_board(
     )
 
 
+async def database_size_bytes(conn: AsyncConnection) -> int:
+    """Size of the whole database, as Postgres reports it."""
+    cursor = await conn.execute("SELECT pg_database_size(current_database())")
+    row = await cursor.fetchone()
+    if row is None:
+        raise RuntimeError("pg_database_size returned no row")
+    return int(row[0])
+
+
 async def find_access(conn: AsyncConnection, secret_hash: str) -> BoardAccess | None:
     """Resolve a secret hash to the Board and the link it belongs to, or None."""
     cursor = await conn.execute(

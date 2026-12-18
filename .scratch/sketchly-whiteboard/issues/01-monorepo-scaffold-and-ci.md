@@ -6,10 +6,10 @@
 
 **Status:** ready-for-agent
 
-- [ ] Backend and frontend each have their own Dockerfile and build cleanly
-- [ ] One Docker Compose command brings up frontend, backend and Postgres, and the frontend can reach the backend's health endpoint
+- [x] Backend and frontend each have their own Dockerfile and build cleanly (CI `docker` job)
+- [ ] One Docker Compose command brings up frontend, backend and Postgres, and the frontend can reach the backend's health endpoint (CI validates the Compose file with `docker compose config`; `docker compose up` not yet run, as no Docker daemon was available)
 - [x] The backend applies its (empty) Alembic migrations against Postgres on startup or via a documented command
-- [ ] CI runs lint, type checks, Vitest and pytest for both apps on every push and passes
+- [x] CI runs lint, type checks, Vitest and pytest for both apps on every push and passes
 - [x] The existing authorship workflow is untouched and still runs
 - [x] The yjs, y-protocols and pycrdt versions are pinned exactly
 

@@ -6,7 +6,18 @@
 
 **Status:** ready-for-agent
 
-- [ ] Each refusal reason produces a notice naming it
-- [ ] "Download my version" exports the local copy as PNG or SVG before reset
-- [ ] After the notice, the local copy matches the server's copy, or is removed for a deleted Board
-- [ ] Playwright: edit offline, Owner locks meanwhile, reconnect: notice shown, download works, offline edits are gone, and stay gone after the Owner unlocks
+- [x] Each refusal reason produces a notice naming it
+- [x] "Download my version" exports the local copy as PNG or SVG before reset
+- [x] After the notice, the local copy matches the server's copy, or is removed for a deleted Board
+- [x] Playwright: edit offline, Owner locks meanwhile, reconnect: notice shown, download works, offline edits are gone, and stay gone after the Owner unlocks
+
+## Comments
+
+Implemented in `frontend/`:
+- `sync/WebsocketProvider.ts`: the first `refused` freezes the provider (`freeze()`, `frozen`). It stops sending local changes, ignores sync messages and does not reconnect. Control messages still arrive, so lock state stays current.
+- `sync/useBoardConnection.ts`: refusal state, `discardLocalChanges()` (one bootstrap effect, re-run after `localCopy.clearData`), and disconnect handling that closes the copy before removing it.
+- `sync/localCopy.ts`: `clearData` empties the Board's stores in place. Deleting the database would wait for other tabs of the same browser.
+- `sync/refusal.ts` (wording), `ui/MyVersion.tsx` (refused notice and "Download my version" buttons), `pages/BoardPage.tsx` (notices, read-only while refused).
+- Decision: a refused tab stays connected (control messages only) rather than disconnecting. A disconnected Owner tab would show a stale lock state after unlocking.
+- Decision: the too-large wording keeps "over its size limit" so the limits spec still reads the same.
+

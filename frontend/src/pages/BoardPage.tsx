@@ -17,12 +17,12 @@ import { StylePanel } from '../ui/StylePanel'
 import { Toolbar } from '../ui/Toolbar'
 import ConnectionBanner from '../sync/ConnectionBanner'
 import { disconnectMessage } from '../sync/disconnect'
-import type { RefusalReason } from '../sync/WebsocketProvider'
 import { useBoardConnection } from '../sync/useBoardConnection'
+import { MyVersionDownloads, RefusedNotice } from '../ui/MyVersion'
 import BoardFullScreen from './BoardFullScreen'
 import './boardChrome.css'
 import NotFoundPage from './NotFoundPage'
-import { readOnlyReasonFor } from './readOnlyReason'
+import { REFUSED_READ_ONLY_REASON, readOnlyReasonFor } from './readOnlyReason'
 import WakingUpScreen from './WakingUpScreen'
 
 /** Links shown once, right after the Board was created. */
@@ -77,12 +77,6 @@ export default function BoardPage() {
 
 const NO_REMOTES: readonly RemotePresence[] = []
 
-const REFUSAL_TEXT: Record<RefusalReason, string> = {
-  viewer: 'Your change was not saved: you are viewing this Board.',
-  locked: 'Your change was not saved: this Board is locked.',
-  too_large: 'Your change was not saved: this Board is over its size limit.',
-}
-
 interface BoardSessionProps {
   readonly secret: string
   readonly links?: BoardLinks
@@ -116,9 +110,13 @@ function BoardSession({ secret, links, replacement, onLinkReplaced }: BoardSessi
   if (connection.phase === 'waking') return <WakingUpScreen />
   if (connection.phase !== 'ready') return null
 
+  // A refused tab stays read-only until its changes are discarded, even if the Owner unlocks the Board:
+  // anything drawn there now would be lost the same way.
   const readOnlyReason = connection.disconnect
     ? DISCONNECTED_READ_ONLY_REASON
-    : readOnlyReasonFor(connection.role, connection.overLimit, connection.locked)
+    : connection.refusal
+      ? REFUSED_READ_ONLY_REASON
+      : readOnlyReasonFor(connection.role, connection.overLimit, connection.locked)
 
   const saveName = (name: string) => {
     const next: Identity = { name, colour: identity?.colour ?? pickColour() }
@@ -130,14 +128,19 @@ function BoardSession({ secret, links, replacement, onLinkReplaced }: BoardSessi
   const notices = (
     <>
       {connection.refusal && (
-        <p role="alert" data-testid="refusal-notice" className="board-notice">
-          {REFUSAL_TEXT[connection.refusal]}
-        </p>
+        <RefusedNotice
+          reason={connection.refusal}
+          board={connection.board}
+          onDiscard={connection.discardLocalChanges}
+        />
       )}
       {connection.disconnect && (
-        <p role="alert" data-testid="disconnect-notice" className="board-notice">
-          {disconnectMessage(connection.disconnect)}
-        </p>
+        <>
+          <p role="alert" data-testid="disconnect-notice" className="board-notice">
+            {disconnectMessage(connection.disconnect)}
+          </p>
+          <MyVersionDownloads board={connection.board} />
+        </>
       )}
       {connection.locked && (
         <p data-testid="locked-indicator" className="board-notice">
@@ -154,7 +157,9 @@ function BoardSession({ secret, links, replacement, onLinkReplaced }: BoardSessi
         menu) never moves the canvas. The Owner menu opens as a panel over the canvas instead.
       */}
       <div className="board-bar" data-testid="board-bar">
-        {connection.disconnect === null && <ConnectionBanner status={connection.status} />}
+        {connection.disconnect === null && connection.refusal === null && (
+          <ConnectionBanner status={connection.status} />
+        )}
         <CopyLinks
           secret={secret}
           session={connection.session}

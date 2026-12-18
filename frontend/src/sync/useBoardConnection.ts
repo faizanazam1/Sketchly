@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Awareness } from 'y-protocols/awareness'
 import { BoardModel } from '../board/BoardModel'
 import { webSocketUrl } from '../api'
@@ -39,6 +39,11 @@ export type BoardConnection =
       readonly disconnect: DisconnectReason | null
       /** Presence for this Board; the provider owns it and removes this tab's state on destroy. */
       readonly awareness: Awareness
+      /**
+       * Throw away this tab's local changes: the local copy is emptied and the Board is reloaded from the
+       * server. Used after a refusal. The old copy is never written back.
+       */
+      readonly discardLocalChanges: () => void
     }
   /** The Board is not there for this link: unknown, deleted, or its link expired before connecting. */
   | { readonly phase: 'notFound'; readonly reason: DisconnectReason | null }
@@ -67,14 +72,28 @@ type Internal =
  */
 export function useBoardConnection(secret: string): BoardConnection {
   const [internal, setInternal] = useState<Internal>({ phase: 'loading' })
+  // Bumped by discardLocalChanges to run the bootstrap effect again with an emptied local copy.
+  const [generation, setGeneration] = useState(0)
+  const discardRequested = useRef(false)
   const online = useOnlineStatus()
+
+  const discardLocalChanges = useCallback(() => {
+    discardRequested.current = true
+    setInternal({ phase: 'loading' })
+    setGeneration((value) => value + 1)
+  }, [])
 
   useEffect(() => {
     const controller = new AbortController()
+    const discarding = discardRequested.current
+    discardRequested.current = false
     let copy: localCopy.LocalCopy | null = null
     let provider: WebsocketProvider | null = null
 
     void (async () => {
+      // The previous copy was closed by the cleanup below, so emptying it cannot race with its writes.
+      if (discarding) await localCopy.clearData(secret)
+      if (controller.signal.aborted) return
       if (!(await localCopy.has(secret))) {
         setInternal({ phase: 'waking' })
         const reachable = await waitForServer({ baseUrl: apiBaseUrl(), signal: controller.signal })
@@ -103,13 +122,21 @@ export function useBoardConnection(secret: string): BoardConnection {
         void localCopy.setBoardId(secret, session.boardId)
         void localCopy.setRole(secret, session.role)
       })
-      // The one place that reacts to a server disconnect. Ticket 19 extends it for refused offline edits.
+      // The one place that reacts to a server disconnect. A dead link or a deleted Board ends the local copy:
+      // it is closed first, so nothing can write it back after the removal.
+      const endLocalCopy = () => {
+        copy?.close()
+        copy = null
+      }
       const applyDisconnect = (reason: DisconnectReason) => {
+        endLocalCopy()
         if (reason === 'deleted') {
+          // Every link's copy of the Board goes, not only this one.
           void localCopy.removeBoard(secret)
           setInternal({ phase: 'notFound', reason })
           return
         }
+        void localCopy.remove(secret)
         setInternal((prev) =>
           prev.phase === 'ready' && prev.session !== null
             ? { ...prev, disconnect: reason }
@@ -129,10 +156,16 @@ export function useBoardConnection(secret: string): BoardConnection {
         }
       })
       current.on('closed', ({ code }) => {
-        if (code === 4404) setInternal({ phase: 'notFound', reason: null })
         if (code === 4409) setInternal({ phase: 'full' })
         const reason = reasonForCloseCode(code)
-        if (reason !== null) applyDisconnect(reason)
+        if (reason !== null) {
+          applyDisconnect(reason)
+        } else if (code === 4404) {
+          // The Board does not exist (or this link never did): nothing local is worth keeping.
+          endLocalCopy()
+          void localCopy.remove(secret)
+          setInternal({ phase: 'notFound', reason: null })
+        }
       })
       setInternal({
         phase: 'ready',
@@ -153,7 +186,7 @@ export function useBoardConnection(secret: string): BoardConnection {
       provider?.destroy()
       copy?.close()
     }
-  }, [secret])
+  }, [secret, generation])
 
   if (internal.phase !== 'ready') return internal
   return {
@@ -167,6 +200,7 @@ export function useBoardConnection(secret: string): BoardConnection {
     overLimit: internal.overLimit,
     disconnect: internal.disconnect,
     awareness: internal.awareness,
+    discardLocalChanges,
   }
 }
 

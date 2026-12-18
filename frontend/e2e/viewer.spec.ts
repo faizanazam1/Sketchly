@@ -47,7 +47,7 @@ test('the View link opens read-only: tools disabled with a reason, and drawing c
     expect(await shapeCount(viewerPage)).toBe(1)
     expect(await allShapes(viewerPage)).toEqual(before)
     expect(await allShapes(creatorPage)).toEqual(before)
-    await expect(viewerPage.getByTestId('refusal-notice')).toHaveCount(0)
+    await expect(viewerPage.getByTestId('refused-notice')).toHaveCount(0)
   } finally {
     await creator.close()
     await viewer.close()

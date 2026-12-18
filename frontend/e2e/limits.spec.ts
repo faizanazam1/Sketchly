@@ -59,7 +59,7 @@ test('a Board at its size limit shows the read-only reason and disables the tool
 
     // A refused update is reported to its sender.
     routes[0]?.send(JSON.stringify({ type: 'refused', reason: 'too_large' }))
-    await expect(page.getByTestId('refusal-notice')).toHaveText(/over its size limit/)
+    await expect(page.getByTestId('refused-notice')).toHaveText(/over its size limit/)
   } finally {
     await creator.close()
     await participant.close()

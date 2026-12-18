@@ -9,7 +9,7 @@
 - [x] `tokens.css` and `base.css` exist and are imported once; every value in them comes from the spec's table
 - [x] No serif text on any page (home, Board, not found, waking, full, lab), checked in screenshots
 - [x] Buttons, inputs, selects and checkboxes share one look, with hover, active, disabled and `:focus-visible` states
-- [ ] `prefers-reduced-motion` sets `--duration` to 0; coarse pointers get 40 px controls
+- [x] `prefers-reduced-motion` sets `--duration` to 0; coarse pointers get 40 px controls (checked in Chromium: reduced motion gives 0ms, a Pixel 7 emulation gives 40 px buttons)
 - [x] `lucide-react` is pinned exactly; favicon and theme colour are set
 - [x] `docs/design.md` exists
 - [x] All existing tests pass unchanged (unit, server, full Playwright)

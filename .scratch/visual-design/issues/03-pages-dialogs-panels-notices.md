@@ -7,7 +7,7 @@
 **Status:** ready-for-agent
 
 - [x] Home, waking, not-found and full pages use the shared centred layout, checked in screenshots at 1440×900 and 390×844
-- [ ] Dialogs are modal cards with a backdrop, trap focus while open, and keep their `data-testid`s and button names
+- [x] Dialogs are modal cards with a backdrop, trap focus while open, and keep their `data-testid`s and button names (name and delete dialogs; the Owner link dialog stays non-blocking by decision, see spec "Decisions made during the build")
 - [x] The Owner menu panel has the three sections, and Delete Board is styled as destructive
 - [x] The People panel and all notices use the shared styles; every notice keeps its `role`, `data-testid` and wording
 - [x] All tests pass; existing assertions unchanged

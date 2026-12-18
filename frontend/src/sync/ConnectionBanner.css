@@ -1,0 +1,33 @@
+/* The connection state in the header: a small dot in the state's colour, then its label. */
+.connection-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.connection-status__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-text-muted);
+}
+
+.connection-status[data-status='connected'] .connection-status__dot {
+  background: var(--color-success);
+}
+
+.connection-status[data-status='connecting'] .connection-status__dot {
+  background: var(--color-warning);
+}
+
+.connection-status__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

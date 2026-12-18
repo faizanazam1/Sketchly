@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import type { Awareness } from 'y-protocols/awareness'
 import { BoardView, type RedrawStats } from '../canvas/BoardView'
 import type { CameraState } from '../canvas/Camera'
@@ -153,28 +153,36 @@ function BoardSession({ secret, links, replacement, onLinkReplaced }: BoardSessi
   return (
     <main className="board-page">
       {/*
-        The bar has a fixed height: what appears in it after connect (the status, the Copy links, the Owner
+        The header has a fixed height: what appears in it after connect (the status, the Copy links, the Owner
         menu) never moves the canvas. The Owner menu opens as a panel over the canvas instead.
       */}
-      <div className="board-bar" data-testid="board-bar">
+      <header className="board-header" data-testid="board-bar">
+        <Link to="/" className="board-header__wordmark">
+          Sketchly
+        </Link>
         {connection.disconnect === null && connection.refusal === null && (
-          <ConnectionBanner status={connection.status} />
+          <>
+            <span className="board-header__divider" aria-hidden="true" />
+            <ConnectionBanner status={connection.status} />
+          </>
         )}
-        <CopyLinks
-          secret={secret}
-          session={connection.session}
-          role={connection.role}
-          revision={replacement?.secret ?? null}
-        />
-        <OwnerMenu
-          secret={secret}
-          session={connection.session}
-          locked={connection.locked}
-          replacement={replacement}
-          onLinkReplaced={onLinkReplaced}
-          onDeleted={() => setDeleted(true)}
-        />
-      </div>
+        <div className="board-header__actions">
+          <CopyLinks
+            secret={secret}
+            session={connection.session}
+            role={connection.role}
+            revision={replacement?.secret ?? null}
+          />
+          <OwnerMenu
+            secret={secret}
+            session={connection.session}
+            locked={connection.locked}
+            replacement={replacement}
+            onLinkReplaced={onLinkReplaced}
+            onDeleted={() => setDeleted(true)}
+          />
+        </div>
+      </header>
       {ownerLink !== null && <OwnerLinkDialog link={ownerLink} onDismiss={() => setOwnerLink(null)} />}
       {identity === null ? (
         <NameDialog title="What should others call you?" submitLabel="Continue" onSubmit={saveName} />
@@ -276,9 +284,15 @@ function BoardCanvas({ board, awareness, role, readOnlyReason, notices, identity
 
   return (
     <>
-      {view && <Toolbar view={view} />}
-      {view && <ExportMenu board={board} view={view} />}
-      {view && <StylePanel view={view} />}
+      {/* The tool bar row has a fixed height whether or not the view has been made yet. */}
+      <div className="board-toolbar">
+        {view && (
+          <Toolbar view={view}>
+            <StylePanel view={view} />
+            <ExportMenu board={board} view={view} />
+          </Toolbar>
+        )}
+      </div>
       <div className="board-canvas-area">
         <canvas
           ref={canvasRef}

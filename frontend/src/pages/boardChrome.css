@@ -1,32 +1,105 @@
 /*
- * Board page layout. Nothing that appears after connect may take up room above the canvas: the bar has a
- * fixed height, and notices and dialogs are placed over the page instead of in its flow.
+ * Board page layout. The page fills the window: a header, a tool bar and the canvas area below them, all in
+ * normal flow. The two bars have fixed heights, so the canvas never moves when the page connects. Nothing
+ * that appears after connect takes up room above the canvas; notices and dialogs are placed over the page.
  */
 .board-page {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  padding: 0;
 }
 
-.board-bar {
+.board-header {
   position: relative;
+  z-index: 4;
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 44px;
-  margin: 4px 0;
-  white-space: nowrap;
+  gap: var(--space-3);
+  flex: none;
+  height: 48px;
+  min-width: 0;
+  padding: 0 var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
   font-family: var(--font-sans);
   font-size: var(--text-md);
 }
 
-.board-bar > p {
-  margin: 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.board-header__wordmark {
+  flex: none;
+  color: var(--color-text);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  border-radius: var(--radius-sm);
 }
 
-.board-bar > div[role='group'] {
-  margin: 0;
+.board-header__wordmark:hover {
+  color: var(--color-accent);
+}
+
+.board-header__divider {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  background: var(--color-border);
+}
+
+.board-header > .connection-status {
+  flex: 0 1 auto;
+}
+
+.board-header__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+  margin-left: auto;
+}
+
+.board-toolbar {
+  display: flex;
+  align-items: stretch;
+  flex: none;
+  height: 44px;
+  min-width: 0;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.board-toolbar > .tool-bar {
+  flex: 1 1 auto;
+}
+
+.board-canvas-area {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.board-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+/* Phone: the header keeps to one line, its link buttons show icons only (see CopyLinks.css). */
+@media (max-width: 719px) {
+  .board-header {
+    gap: var(--space-2);
+    padding: 0 var(--space-2);
+  }
+
+  .board-header__divider {
+    display: none;
+  }
 }
 
 .board-notices {
@@ -70,7 +143,7 @@
 .owner-menu__panel {
   position: absolute;
   top: calc(100% + 6px);
-  left: 0;
+  right: 0;  /* The Owner menu sits at the right end of the header, so its panel opens leftwards. */
   z-index: 10;
   display: flex;
   flex-wrap: wrap;
@@ -83,73 +156,6 @@
   border: 1px solid var(--color-border);
   box-shadow: var(--shadow-popover);
   white-space: normal;
-}
-
-/* Board page: spacing and layout that used to be inline. The values are unchanged. */
-.board-page {
-  padding: var(--space-2);
-}
-
-.board-canvas {
-  display: block;
-  width: 100%;
-  height: 80vh;
-  touch-action: none;
-}
-
-.tool-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin: var(--space-2) 0;
-}
-
-.copy-links {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-}
-
-.export-menu {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  margin: var(--space-2) 0;
-}
-
-.style-panel-slot {
-  height: 40px;
-  margin: var(--space-2) 0;
-  overflow: hidden;
-}
-
-.style-panel {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  height: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-/* Colour swatches: the colour comes from the Shape, everything else from here. */
-.swatch {
-  width: 20px;
-  height: 20px;
-  min-height: 0;
-  padding: 0;
-  margin-left: var(--space-1);
-  border: 1px solid var(--color-text-muted);
-}
-
-.swatch[aria-pressed='true'] {
-  border: 2px solid var(--color-accent);
-}
-
-.swatch--none {
-  background: repeating-linear-gradient(45deg, var(--color-surface) 0 4px, var(--color-border) 4px 8px);
 }
 
 .owner-menu {

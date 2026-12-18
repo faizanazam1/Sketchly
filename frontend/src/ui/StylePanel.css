@@ -1,0 +1,109 @@
+/* Style controls in the tool bar: swatches, segmented choices and the stacking icons. */
+.style-panel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-family: var(--font-sans);
+}
+
+.style-group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.style-group__label {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.swatches {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/*
+ * A 20 px round swatch. Its hit area is 32 px (40 px on coarse pointers) through the pseudo-element, so the
+ * small circle is still easy to press.
+ */
+.swatch {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background-clip: padding-box;
+}
+
+.swatch::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
+@media (pointer: coarse) {
+  .swatch::before {
+    inset: -10px;
+  }
+}
+
+.swatch:hover:not(:disabled) {
+  border-color: var(--color-text-muted);
+}
+
+.swatch[aria-pressed='true'] {
+  border-color: var(--color-surface);
+  box-shadow:
+    0 0 0 1px var(--color-surface),
+    0 0 0 3px var(--color-accent);
+}
+
+/* "No fill": a diagonal hatch, so it reads as empty rather than as a colour. */
+.swatch--none,
+.swatch--none:hover:not(:disabled) {
+  background: repeating-linear-gradient(45deg, var(--color-surface) 0 3px, var(--color-border) 3px 6px);
+}
+
+/* Segmented choices (width, font size): one bordered track, the chosen part in the accent soft colour. */
+.segmented {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+
+.segmented > button {
+  min-width: 28px;
+  min-height: var(--control-height);
+  padding: 0 var(--space-2);
+  border: 0;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.segmented > button + button {
+  border-left: 1px solid var(--color-border);
+}
+
+.segmented > button:first-child {
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+
+.segmented > button:last-child {
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+.segmented > button[aria-pressed='true'] {
+  color: var(--color-accent);
+  font-weight: 600;
+}

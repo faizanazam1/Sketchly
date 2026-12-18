@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
+import { Eye, Link } from 'lucide-react'
 import type { SessionInfo } from '../sync/messages'
 import * as localCopy from '../sync/localCopy'
+import './CopyLinks.css'
 
 interface CopyLinksProps {
   /** The link secret this tab opened the Board with. */
@@ -49,16 +51,30 @@ export function CopyLinks({ secret, session, role, revision = null }: CopyLinksP
   return (
     <div role="group" aria-label="Copy links" data-testid="copy-links" className="copy-links">
       {editSecret !== undefined && (
-        <button type="button" data-testid="copy-edit-link" onClick={() => void copy('Edit link', editSecret)}>
-          Copy Edit link
+        <button
+          type="button"
+          data-testid="copy-edit-link"
+          aria-label="Copy Edit link"
+          title="Copy Edit link"
+          onClick={() => void copy('Edit link', editSecret)}
+        >
+          <Link size={18} strokeWidth={1.75} />
+          <span className="copy-links__label">Copy Edit link</span>
         </button>
       )}
       {viewSecret !== undefined && (
-        <button type="button" data-testid="copy-view-link" onClick={() => void copy('View link', viewSecret)}>
-          Copy View link
+        <button
+          type="button"
+          data-testid="copy-view-link"
+          aria-label="Copy View link"
+          title="Copy View link"
+          onClick={() => void copy('View link', viewSecret)}
+        >
+          <Eye size={18} strokeWidth={1.75} />
+          <span className="copy-links__label">Copy View link</span>
         </button>
       )}
-      <span role="status" data-testid="copy-status">
+      <span role="status" data-testid="copy-status" className="copy-links__status">
         {status}
       </span>
     </div>

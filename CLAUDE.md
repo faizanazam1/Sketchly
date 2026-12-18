@@ -25,3 +25,7 @@ Default five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `
 ### Domain docs
 
 Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+## Project brief
+
+`brief.md` is a historical record of the first design session. Don't use it as a source of requirements or decisions, and don't update it; use `GLOSSARY.md`, `docs/adr/` and the specs under `.scratch/` instead.

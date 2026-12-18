@@ -1,0 +1,44 @@
+{
+  "measuredAt": "2026-12-17T23:49:44.303Z",
+  "commit": "c36b9d5",
+  "target": "local (Postgres 16 via DATABASE_URL, throwaway database)",
+  "definition": "bytes = octet_length of update_log.update rows plus the snapshot state for the Board; after = snapshot only, once the last Participant has left",
+  "workloads": [
+    {
+      "workload": "rectangles",
+      "description": "1,000 rectangles, one Commit each",
+      "shapes": 1000,
+      "commits": 1000,
+      "logRowsBeforeCompaction": 1000,
+      "beforeBytes": 258613,
+      "afterBytes": 248636,
+      "beforeBytesPer1000Shapes": 258613,
+      "afterBytesPer1000Shapes": 248636,
+      "reductionPercent": 3.9
+    },
+    {
+      "workload": "freehand",
+      "description": "1,000 freehand strokes of 40 points each, one Commit each",
+      "shapes": 1000,
+      "commits": 1000,
+      "logRowsBeforeCompaction": 1000,
+      "beforeBytes": 1262731,
+      "afterBytes": 1252753,
+      "beforeBytesPer1000Shapes": 1262731,
+      "afterBytesPer1000Shapes": 1252753,
+      "reductionPercent": 0.8
+    },
+    {
+      "workload": "edit-heavy",
+      "description": "1,000 rectangles, then each moved three times and each move undone (7,000 Commits)",
+      "shapes": 1000,
+      "commits": 7000,
+      "logRowsBeforeCompaction": 7000,
+      "beforeBytes": 670132,
+      "afterBytes": 485993,
+      "beforeBytesPer1000Shapes": 670132,
+      "afterBytesPer1000Shapes": 485993,
+      "reductionPercent": 27.5
+    }
+  ]
+}

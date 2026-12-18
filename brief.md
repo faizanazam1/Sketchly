@@ -1,76 +1,110 @@
 # Collaborative whiteboard project brief
 
+> **Historical reference only.** This brief was the starting point for the first design session and is kept for the record. It is not maintained and must not be used as a source of requirements. The living sources are `GLOSSARY.md` and `docs/adr/`.
+
 Dec 17, 2026 · @faiz
 
 ## Overview
 
-A small real-time collaborative whiteboard, in the spirit of Excalidraw or tldraw, built as a portfolio project. The goal is to go deep on one hard problem: conflict-free multi-user editing, persistence and offline sync. Feature breadth is not the goal.
+A small real-time collaborative whiteboard, in the spirit of Excalidraw or tldraw, built as a hobby and portfolio project. It goes deep on one hard problem: conflict-free multi-user editing, persistence and offline sync. Feature breadth is not the goal, and there are no time constraints.
 
-- Feasibility: high with React + FastAPI; a working two-tab sync demo is realistic in about 2 weeks, a polished version in 6–8 weeks part-time.
-- Portfolio angle: make the distributed-systems work visible (convergence tests, conflict debugging, time-travel), not just the drawing tools.
+- Scale: never more than 4–5 people online at once.
+- Portfolio angle: make the distributed-systems work visible (convergence tests, the Conflict lab, measured results), not just the drawing tools.
 
 ## Stack
 
-React, FastAPI core + important/required libraries and tools
+- **Frontend:** React, Vite, TypeScript. Sync with `yjs`, `y-websocket` (server connection) and `y-indexeddb` (local copy). Hand-written Canvas 2D renderer with `perfect-freehand` and `fractional-indexing`. React only for toolbar and panels. No tldraw, Excalidraw, Konva or Fabric (ADR 0001).
+- **Backend:** FastAPI, uvicorn, pycrdt. psycopg 3 (async, pooled) with plain SQL; raw-SQL Alembic migrations; no ORM.
+- **Tests:** Vitest and fast-check, pytest, Playwright, and a cross-language test running Node Yjs clients against the real pycrdt server.
+- **Repo:** monorepo with `frontend/` and `backend/`, each with its own Dockerfile, plus a root `docker-compose.yml`.
 
 ## Hosting
 
-Decision: the no-credit-card setup, all free tiers, everything in Docker so switching hosts later is a config change.
+The no-credit-card setup: all free tiers, everything in Docker so switching hosts later is a config change.
 
 | Piece | Host | Constraint to design around |
 | --- | --- | --- |
 | Frontend | Cloudflare Pages | None meaningful |
-| FastAPI + pycrdt | Render free web service | Spins down after 15 min with no HTTP or WebSocket traffic; about 1 min to wake; ephemeral filesystem |
+| FastAPI + pycrdt | Render free web service | Spins down after 15 min without HTTP or WebSocket traffic; about 1 min to wake; ephemeral filesystem |
 | Postgres | Neon free | 1 GB storage per project; scales to zero after 5 min, resumes quickly |
-| Redis | None in production | Upstash free is 500K commands/month; demo multi-instance locally with Docker Compose instead |
+| Redis | None, anywhere | Not used, not even as a local demo (ADR 0002) |
 
-Implications: single server instance, all state in Neon (never local disk), a “waking up the server” screen, and a WebSocket heartbeat while a board is open. Skip Render’s own free Postgres (30-day expiry).
+Implications: a single server process holding open Boards in memory, all durable state in Neon (never local disk), a WebSocket heartbeat while a Board is open, and no Render Postgres (30-day expiry).
 
-Considered and set aside: Fly.io free plan ($5/month credit, always on, card likely required), Oracle Always Free (card hold, ops burden), Koyeb (card required, uncertain future).
+CI: GitHub Actions runs lint, type checks, frontend tests, pytest, the cross-language convergence test against a throwaway Postgres, and the Playwright two-tab test on every push. Cloudflare Pages and Render deploy automatically from `main`.
+
+## Sync and persistence
+
+- Yjs only; no hand-written CRDT.
+- The server holds a live pycrdt copy of each open Board, loaded from Neon on first connect and dropped when the last Participant leaves (ADR 0003).
+- Own FastAPI WebSocket endpoint speaking the standard y-websocket protocol using pycrdt's sync and awareness helpers. The link secret goes in the first message, not the URL.
+- Changes are appended to Neon about once a second; connected browsers are the backup if the server dies before writing.
+- Compaction: when more than ~500 changes have built up, and when the last Participant leaves, write one snapshot and delete the old log in the same transaction. Version history is not built, so nothing needs the old log.
+- The server checks *who* sends a change (rejects Viewers, enforces the size cap), not *what* is in it; the renderer skips malformed Shapes.
+
+## Board data model
+
+- Shapes keyed by ID, one stored value per property so concurrent edits to different properties both survive. Point lists are a single value, never edited after creation.
+- Stacking order: a fractional-index key on each Shape; ties broken by Shape ID.
+- Text in text Shapes and sticky notes merges character by character.
+- In-progress drags, resizes and strokes travel as Previews in Presence; the Board changes only on Commit, at pointer release. Typing commits per keystroke (ADR 0004).
+- Delete wins over a concurrent edit; undo never brings back a Shape someone else deleted.
+- Anyone with edit rights can edit any Shape. Undo covers only your own Commits.
+- Bound arrows: each bound end stores the target Shape ID, a relative attach point (0–1 of width and height) and its last absolute position. Geometry is computed at draw time. If the target is gone, the end falls back to its last position and shows as unattached, cleaned up on the arrow's next edit.
+
+## Access and ownership
+
+- No accounts. Each Board has three independent secrets: Edit link, View link and Owner link (ADR 0005). The Owner link is kept in the creating browser and shown once to bookmark.
+- The Owner can delete the Board at any time, lock and unlock it, replace the Edit or View link, and set an expiry on each (never, 1, 7 or 30 days). Expired or replaced links are refused on connect, and anyone connected through one is disconnected.
+- A Locked Board is read-only for everyone, the Owner included. Presence and export keep working.
+- Viewers are visible in Presence with a "viewing" badge.
+- A Participant is one open tab. The same name may appear twice; tabs are not grouped.
+- Limits: 10 Participants per Board (an 11th sees "This Board is full"); 40 MB of compacted data per Board; new Board creation pauses once the database passes ~800 MB. Boards otherwise never expire.
+
+## Offline and cold starts
+
+- The browser keeps a local copy of each Board it has opened, so offline edits survive a reload and merge on reconnect.
+- If a local copy exists, the Board opens instantly with a "connecting…" banner while the server wakes. Without one, show a full-screen "waking up the server" page.
+- If the server refuses offline changes (Board locked, link replaced or expired, Board deleted), show a notice, offer "Download my version" as PNG or SVG, then reset to the server's copy. For a deleted Board, remove the local copy.
 
 ## Feature scope
-
-Benchmark: the shared core of Excalidraw, tldraw, FigJam and Miro, trimmed to what fits one free instance.
 
 **Must have**
 
 - Tools: rectangle, ellipse, arrow, freehand, text, sticky note
 - Select, multi-select, move, resize, delete, basic styling
 - Zoom/pan, undo/redo
-- Live cursors, selection presence, share link
+- Live cursors, selection presence, Edit and View links
 - Persistence to Neon; offline edits merge on reconnect
-- PNG/SVG export
+- PNG/SVG export: the selection if any, otherwise the whole Board; background on or transparent; PNG at 1× or 2×
+- Owner link features: delete, lock, replace links, link expiry
+- Desktop first; touch and pen work through pointer events, with pinch to zoom and pan; no mobile-specific layout
 
-**Differentiators (pick one or two)**
+**Differentiators (chosen)**
 
-- Arrows that stay bound to shapes under concurrent edits
-- Version history / time-travel from the Yjs update log
-- Follow a user’s viewport
-- Conflict-lab debug panel: simulated clients, injected latency, convergence shown live
+- Bound arrows that stay attached under concurrent edits
+- Conflict lab at a public `/lab` page: 2–5 simulated Participants in the browser, a simulated network with latency, drops, reordering and partitions, a "settle" button and a live convergence check. No real server involved.
+
+**Nice to have**
+
+- Follow a Participant's viewport
+- Grouping a browser's tabs into one person in the people list
 
 **Deferred**
 
+- Version history / time-travel (needs garbage collection off and an unbounded update log)
 - Image uploads (needs object storage, e.g. Cloudflare R2 later)
 - Comments, teams/permissions, templates, presentations, AI generation
+- Multi-instance servers and Redis
 
-## Risks and open questions
+## Evaluation
 
-The main risk is JS Yjs and Python pycrdt interoperability; a week-1 spike with a convergence test should settle it.
+- Property-based convergence tests (fast-check): random edits on 2–5 copies, random and duplicated delivery; assert identical state and that every arrow end points at a real Shape or shows as unattached.
+- Cross-language tests: Yjs clients against the pycrdt server, checking states match byte for byte.
+- README results table: convergence runs and failures; median and 95th-percentile delay from one browser's change to another's screen, locally and on Render; stored bytes per 1,000 Shapes before and after compaction; cold-start time. No high-traffic load test.
 
-**Risks**
+## Risks
 
-- Protocol mismatch between yjs and pycrdt versions (pin versions, integration test early)
-- Canvas performance and “smooth feel” (dirty-region redraws, throttled cursors at \~30 Hz)
-- Free-tier limits: cold starts, Neon 1 GB cap, terms changing
-
-**Open questions to fill in**
-
-- [ ] Use Yjs as-is, or hand-write one CRDT (e.g. LWW map with Lamport clocks) for comparison?
-- [ ] CRDT data model: shapes as Y.Map of Y.Maps? How to handle z-order, deletes during edits, bound arrows?
-- [ ] Snapshot compaction policy: every N updates, or by size/time?
-- [ ] Auth: anonymous share links only, or accounts?
-- [ ] Which one or two differentiators to build?
-- [ ] Evals and metrics: what does the convergence/load test measure, and what goes in the README results table?
-- [ ] Timeline: is 6–8 weeks part-time realistic for the chosen scope?
-
-Rough phasing discussed: weeks 1–2 sync spike, 3–4 tools and undo, 5 presence and auth, 6 persistence and offline, 7–8 Redis demo, tests, deploy, README.
+- Protocol mismatch between yjs and pycrdt versions: pin versions and run the cross-language test in CI from the start.
+- Canvas performance and smooth feel: dirty-region redraws, cursors throttled to ~30 Hz.
+- Free-tier limits: cold starts, Neon's 1 GB cap, terms changing.

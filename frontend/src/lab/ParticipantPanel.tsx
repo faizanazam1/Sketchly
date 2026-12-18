@@ -28,15 +28,19 @@ export function ParticipantPanel({ participant, focused, onFocus, onToggleOnline
       <header className="participant-panel__header">
         <h2>{participant.name}</h2>
         <span className="participant-panel__status" data-testid="participant-status">
+          <span className="participant-panel__dot" aria-hidden="true" />
           {online ? 'Online' : 'Disconnected'}
         </span>
-        <button type="button" data-testid="online-toggle" onClick={onToggleOnline}>
+        <button type="button" className="button-ghost participant-panel__toggle" data-testid="online-toggle" onClick={onToggleOnline}>
           {online ? 'Disconnect' : 'Reconnect'}
         </button>
       </header>
       <BoardCopy model={participant.model} keyboard={focused} />
       <footer className="participant-panel__footer">
-        Shapes: <span data-testid="shape-count">{participant.shapeCount}</span>
+        <span>Shapes</span>
+        <span className="participant-panel__count" data-testid="shape-count">
+          {participant.shapeCount}
+        </span>
       </footer>
     </section>
   )

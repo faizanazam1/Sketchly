@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
+import { AlertTriangle, Check } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import {
   LabController,
@@ -55,41 +56,44 @@ export default function LabPage() {
 
   return (
     <main className="lab-page">
-      <header className="lab-page__intro">
-        <h1>Conflict lab</h1>
-        <p>
-          Each Participant holds its own copy of the Board. The copies are joined by a simulated network with no server:
-          messages can be delayed, dropped, duplicated or reordered. Draw in any panel, make random edits, then settle and
-          watch every copy converge.
-        </p>
-        <p className="lab-page__hint">
-          Keyboard shortcuts act on the focused Participant (outlined). Click a panel to focus it.{' '}
-          <Link to="/">Back to home</Link>
-        </p>
+      <header className="lab-page__header">
+        <div className="lab-page__intro">
+          <div className="lab-page__title">
+            <h1>Conflict lab</h1>
+            <span className="lab-count" data-testid="participant-count">
+              {lab.participantCount} Participants
+            </span>
+          </div>
+          <p>Each Participant holds its own copy of the Board, joined by a simulated network with no server.</p>
+          <p className="lab-page__hint">
+            Keyboard shortcuts act on the focused Participant (outlined). Click a panel to focus it.{' '}
+            <Link to="/">Back to home</Link>
+          </p>
+        </div>
+        <div className="lab-actions" role="group" aria-label="Lab actions">
+          <button
+            type="button"
+            onClick={() => {
+              const kinds = lab.randomEdits(12)
+              setNote(`Made ${kinds.length} random edits across the Participants.`)
+            }}
+          >
+            Random edits
+          </button>
+          <button type="button" className="button-primary" onClick={() => lab.settle()}>
+            Settle
+          </button>
+          <button type="button" aria-pressed={paused} onClick={() => setPaused((value) => !value)}>
+            {paused ? 'Resume network' : 'Pause network'}
+          </button>
+        </div>
       </header>
 
       <div className="lab-page__top">
-        <section className="lab-card" aria-label="Lab setup and network">
+        <section className="lab-card lab-setup" aria-label="Lab setup and network">
           <h2>Setup and network</h2>
           <SetupControls lab={lab} seed={lab.seed} onRestart={restart} />
           <NetworkControls lab={lab} settings={snapshot.settings} />
-          <div className="lab-actions">
-            <button
-              type="button"
-              onClick={() => {
-                const kinds = lab.randomEdits(12)
-                setNote(`Made ${kinds.length} random edits across the Participants.`)
-              }}
-            >
-              Random edits
-            </button>
-            <button type="button" onClick={() => lab.settle()}>
-              Settle
-            </button>
-            <button type="button" aria-pressed={paused} onClick={() => setPaused((value) => !value)}>
-              {paused ? 'Resume network' : 'Pause network'}
-            </button>
-          </div>
           <p className="lab-page__meta" aria-live="polite" data-testid="lab-note">
             {note}
           </p>
@@ -136,8 +140,8 @@ function SetupControls({
   const seedValid = seedDraft.trim() !== '' && Number.isSafeInteger(parsedSeed)
   return (
     <div className="lab-fields">
-      <label>
-        Participants
+      <label className="lab-field">
+        <span>Participants</span>
         <select
           aria-label="Participants"
           value={lab.participantCount}
@@ -150,8 +154,8 @@ function SetupControls({
           ))}
         </select>
       </label>
-      <label>
-        Seed
+      <label className="lab-field">
+        <span>Seed</span>
         <input
           type="number"
           aria-label="Seed"
@@ -159,7 +163,12 @@ function SetupControls({
           onChange={(event) => setSeedDraft(event.target.value)}
         />
       </label>
-      <button type="button" disabled={!seedValid} onClick={() => onRestart(lab.participantCount, parsedSeed)}>
+      <button
+        type="button"
+        className="lab-fields__restart"
+        disabled={!seedValid}
+        onClick={() => onRestart(lab.participantCount, parsedSeed)}
+      >
         Restart with seed
       </button>
     </div>
@@ -172,10 +181,12 @@ function NetworkControls({ lab, settings }: { lab: LabController; settings: LabS
     const parsed = Number(value)
     return value.trim() !== '' && Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : null
   }
+  const dropPercent = Math.round(settings.dropRate * 100)
+  const duplicatePercent = Math.round(settings.duplicateRate * 100)
   return (
-    <div className="lab-fields">
-      <label>
-        Min delay (ms)
+    <div className="lab-network" role="group" aria-label="Network">
+      <label className="lab-field">
+        <span>Min delay (ms)</span>
         <input
           type="number"
           aria-label="Min delay"
@@ -187,8 +198,8 @@ function NetworkControls({ lab, settings }: { lab: LabController; settings: LabS
           }}
         />
       </label>
-      <label>
-        Max delay (ms)
+      <label className="lab-field">
+        <span>Max delay (ms)</span>
         <input
           type="number"
           aria-label="Max delay"
@@ -200,29 +211,35 @@ function NetworkControls({ lab, settings }: { lab: LabController; settings: LabS
           }}
         />
       </label>
-      <label>
-        Dropped messages: {Math.round(settings.dropRate * 100)}%
+      <label className="lab-range">
+        <span className="lab-range__head">
+          <span>Dropped messages</span>
+          <output>{dropPercent}%</output>
+        </span>
         <input
           type="range"
           aria-label="Drop rate"
           min={0}
           max={90}
-          value={Math.round(settings.dropRate * 100)}
+          value={dropPercent}
           onChange={(event) => update({ dropRate: Number(event.target.value) / 100 })}
         />
       </label>
-      <label>
-        Duplicated messages: {Math.round(settings.duplicateRate * 100)}%
+      <label className="lab-range">
+        <span className="lab-range__head">
+          <span>Duplicated messages</span>
+          <output>{duplicatePercent}%</output>
+        </span>
         <input
           type="range"
           aria-label="Duplicate rate"
           min={0}
           max={50}
-          value={Math.round(settings.duplicateRate * 100)}
+          value={duplicatePercent}
           onChange={(event) => update({ duplicateRate: Number(event.target.value) / 100 })}
         />
       </label>
-      <label className="lab-fields__check">
+      <label className="lab-check">
         <input
           type="checkbox"
           aria-label="Reorder messages"
@@ -236,22 +253,28 @@ function NetworkControls({ lab, settings }: { lab: LabController; settings: LabS
 }
 
 function ConvergenceIndicator({ snapshot }: { snapshot: LabSnapshot }) {
+  const converged = snapshot.converged
   return (
-    <section className="lab-card convergence" data-testid="convergence" data-converged={snapshot.converged}>
-      <h2>Convergence</h2>
-      <p className="convergence__verdict" data-testid="convergence-verdict">
-        {snapshot.converged ? 'All copies identical' : 'Copies differ'}
-      </p>
+    <section className="lab-card convergence" data-testid="convergence" data-converged={converged}>
+      <div className="convergence__head">
+        <h2>Convergence</h2>
+        <span className="convergence__verdict" data-testid="convergence-verdict" data-converged={converged}>
+          {converged ? <Check size={14} strokeWidth={2} aria-hidden="true" /> : <AlertTriangle size={14} strokeWidth={2} aria-hidden="true" />}
+          {converged ? 'All copies identical' : 'Copies differ'}
+        </span>
+      </div>
       <ul className="convergence__copies">
         {snapshot.participants.map((participant) => (
           <li key={participant.id} data-testid="copy-row">
-            <span>{participant.name}</span>
+            <span className="convergence__name">{participant.name}</span>
             <code data-testid="copy-fingerprint">{participant.fingerprint}</code>
-            <span data-testid="copy-shapes">{participant.shapeCount} Shapes</span>
+            <span className="convergence__shapes" data-testid="copy-shapes">
+              {participant.shapeCount} Shapes
+            </span>
           </li>
         ))}
       </ul>
-      <p className="lab-page__meta">
+      <p className="lab-page__meta convergence__time">
         Simulated time: <span data-testid="sim-time">{snapshot.now}</span> ms
       </p>
     </section>
@@ -263,11 +286,14 @@ function QueuePanel({ snapshot }: { snapshot: LabSnapshot }) {
   const name = (id: string) => names.get(id) ?? id
   return (
     <section className="lab-card" aria-label="Queued messages">
-      <h2>
-        In flight: <span data-testid="queue-count">{snapshot.queue.length}</span>
+      <h2 className="queue__head">
+        In flight
+        <span className="lab-count" data-testid="queue-count">
+          {snapshot.queue.length}
+        </span>
       </h2>
       {snapshot.queue.length === 0 ? (
-        <p className="lab-page__meta">Nothing is queued.</p>
+        <p className="lab-page__meta queue__empty">Nothing in flight</p>
       ) : (
         <ul className="queue" data-testid="queue">
           {snapshot.queue.map((message) => {
@@ -275,12 +301,12 @@ function QueuePanel({ snapshot }: { snapshot: LabSnapshot }) {
               message.kind === 'update' ? MESSAGE_LABELS.update : message.phase === 'step2' ? MESSAGE_LABELS.step2 : MESSAGE_LABELS.step1
             return (
               <li key={message.id} data-testid="queue-item">
-                <span>
+                <span className="queue__route">
                   {name(message.from)} to {name(message.to)}
                 </span>
                 <span>{label}</span>
-                <span>{message.size} bytes</span>
-                <span>delivers in {Math.max(0, message.deliverAt - snapshot.now)} ms</span>
+                <span className="queue__num">{message.size} bytes</span>
+                <span className="queue__num">delivers in {Math.max(0, message.deliverAt - snapshot.now)} ms</span>
               </li>
             )
           })}

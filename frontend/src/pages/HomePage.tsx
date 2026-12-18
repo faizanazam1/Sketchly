@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { createBoard } from '../api'
+import { createBoard, CreateBoardError } from '../api'
 import { apiBaseUrl } from '../config'
 import { fetchHealth, type HealthStatus } from '../health'
 import * as localCopy from '../sync/localCopy'
@@ -14,7 +14,7 @@ const STATUS_TEXT: Record<HealthStatus, string> = {
 export default function HomePage() {
   const navigate = useNavigate()
   const [health, setHealth] = useState<HealthStatus>('checking')
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<{ text: string; storageFull: boolean } | null>(null)
   const [creating, setCreating] = useState(false)
 
   useEffect(() => {
@@ -45,7 +45,10 @@ export default function HomePage() {
       }
       navigate(`/board#${board.editSecret}`, { state: { links } })
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Creating the Board failed')
+      setError({
+        text: caught instanceof Error ? caught.message : 'Creating the Board failed',
+        storageFull: caught instanceof CreateBoardError && caught.reason === 'storage_full',
+      })
       setCreating(false)
     }
   }
@@ -59,7 +62,11 @@ export default function HomePage() {
       <button type="button" onClick={handleCreate} disabled={creating}>
         Create Board
       </button>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert" data-testid="create-error" data-storage-full={error.storageFull}>
+          {error.text}
+        </p>
+      )}
       <p>
         <Link to="/lab">Conflict lab</Link>: simulated Participants and a simulated network, no Board or server needed.
       </p>

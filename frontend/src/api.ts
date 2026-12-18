@@ -8,10 +8,27 @@ export interface CreatedBoard {
   readonly ownerSecret: string
 }
 
+/** Why `POST /api/boards` failed: the database is over its size limit, or anything else. */
+export class CreateBoardError extends Error {
+  constructor(
+    readonly reason: 'storage_full' | 'failed',
+    readonly status: number,
+  ) {
+    super(
+      reason === 'storage_full'
+        ? "New Boards can't be created right now: storage is nearly full"
+        : `Creating the Board failed (HTTP ${status})`,
+    )
+    this.name = 'CreateBoardError'
+  }
+}
+
 export async function createBoard(baseUrl: string = apiBaseUrl()): Promise<CreatedBoard> {
   const response = await fetch(`${baseUrl}/api/boards`, { method: 'POST' })
   if (!response.ok) {
-    throw new Error(`Creating the Board failed (HTTP ${response.status})`)
+    const body = (await response.json().catch(() => null)) as { error?: unknown } | null
+    const reason = response.status === 503 && body?.error === 'storage_full' ? 'storage_full' : 'failed'
+    throw new CreateBoardError(reason, response.status)
   }
   return (await response.json()) as CreatedBoard
 }

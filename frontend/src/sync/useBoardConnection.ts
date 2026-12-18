@@ -30,13 +30,17 @@ export type BoardConnection =
       readonly role: ParticipantRole
       /** The server's latest `refused` reason for this tab's updates, until the next one. */
       readonly refusal: RefusalReason | null
+      /** The Board is at or over its size limit: it is read-only for everyone. */
+      readonly overLimit: boolean
       /** Presence for this Board; the provider owns it and removes this tab's state on destroy. */
       readonly awareness: Awareness
     }
   | { readonly phase: 'notFound' }
+  /** The Board already has its maximum number of Participants (close 4409). */
+  | { readonly phase: 'full' }
 
 type Internal =
-  | { readonly phase: 'loading' | 'waking' | 'notFound' }
+  | { readonly phase: 'loading' | 'waking' | 'notFound' | 'full' }
   | {
       readonly phase: 'ready'
       readonly board: BoardModel
@@ -44,6 +48,7 @@ type Internal =
       readonly session: SessionInfo | null
       readonly rememberedRole: ParticipantRole
       readonly refusal: RefusalReason | null
+      readonly overLimit: boolean
       readonly awareness: Awareness
     }
 
@@ -81,7 +86,9 @@ export function useBoardConnection(secret: string): BoardConnection {
         setInternal((prev) => (prev.phase === 'ready' ? { ...prev, providerStatus } : prev)),
       )
       current.on('session', (session) => {
-        setInternal((prev) => (prev.phase === 'ready' ? { ...prev, session } : prev))
+        setInternal((prev) =>
+          prev.phase === 'ready' ? { ...prev, session, overLimit: session.overLimit } : prev,
+        )
         void localCopy.setBoardId(secret, session.boardId)
         void localCopy.setRole(secret, session.role)
       })
@@ -89,9 +96,13 @@ export function useBoardConnection(secret: string): BoardConnection {
         if (message.type === 'refused') {
           setInternal((prev) => (prev.phase === 'ready' ? { ...prev, refusal: message.reason } : prev))
         }
+        if (message.type === 'overLimit') {
+          setInternal((prev) => (prev.phase === 'ready' ? { ...prev, overLimit: message.overLimit } : prev))
+        }
       })
       current.on('closed', ({ code }) => {
         if (code === 4404) setInternal({ phase: 'notFound' })
+        if (code === 4409) setInternal({ phase: 'full' })
       })
       setInternal({
         phase: 'ready',
@@ -100,6 +111,7 @@ export function useBoardConnection(secret: string): BoardConnection {
         session: null,
         rememberedRole,
         refusal: null,
+        overLimit: false,
         awareness: current.awareness,
       })
     })()
@@ -119,6 +131,7 @@ export function useBoardConnection(secret: string): BoardConnection {
     session: internal.session,
     role: internal.session?.role ?? internal.rememberedRole,
     refusal: internal.refusal,
+    overLimit: internal.overLimit,
     awareness: internal.awareness,
   }
 }

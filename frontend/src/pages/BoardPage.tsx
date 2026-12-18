@@ -16,7 +16,9 @@ import { Toolbar } from '../ui/Toolbar'
 import ConnectionBanner from '../sync/ConnectionBanner'
 import type { RefusalReason } from '../sync/WebsocketProvider'
 import { useBoardConnection } from '../sync/useBoardConnection'
+import BoardFullScreen from './BoardFullScreen'
 import NotFoundPage from './NotFoundPage'
+import { readOnlyReasonFor } from './readOnlyReason'
 import WakingUpScreen from './WakingUpScreen'
 
 /** Links shown once, right after the Board was created. */
@@ -53,9 +55,6 @@ export default function BoardPage() {
 
 const NO_REMOTES: readonly RemotePresence[] = []
 
-/** Why editing is off, when it is. Other reasons (a Locked Board, an over-size Board) are set here too. */
-const VIEWER_READ_ONLY_REASON = "You're viewing this Board — editing is off"
-
 const REFUSAL_TEXT: Record<RefusalReason, string> = {
   viewer: 'Your change was not saved: you are viewing this Board.',
   locked: 'Your change was not saved: this Board is locked.',
@@ -68,10 +67,11 @@ function BoardSession({ secret, links }: { secret: string; links?: BoardLinks })
   const [identity, setIdentity] = useState<Identity | null>(() => loadIdentity())
   const [renaming, setRenaming] = useState(false)
   if (connection.phase === 'notFound') return <NotFoundPage />
+  if (connection.phase === 'full') return <BoardFullScreen />
   if (connection.phase === 'waking') return <WakingUpScreen />
   if (connection.phase !== 'ready') return null
 
-  const readOnlyReason = connection.role === 'viewer' ? VIEWER_READ_ONLY_REASON : null
+  const readOnlyReason = readOnlyReasonFor(connection.role, connection.overLimit)
 
   const saveName = (name: string) => {
     const next: Identity = { name, colour: identity?.colour ?? pickColour() }

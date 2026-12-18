@@ -32,7 +32,7 @@ uv run pytest                      # needs TEST_DATABASE_URL (default: localhost
 uv run ruff check && uv run ruff format --check && uv run mypy
 ```
 
-Environment variables: `DATABASE_URL`, `CORS_ORIGINS` (comma separated, default `http://localhost:5173`), `PORT` (for `sketchly`, default 8000), `TEST_DATABASE_URL` (admin URL used to create throwaway test databases).
+Environment variables: `DATABASE_URL`, `CORS_ORIGINS` (comma separated, default `http://localhost:5173`), `PORT` (for `sketchly`, default 8000), `TEST_DATABASE_URL` (admin URL used to create throwaway test databases). Limits (see `docs/implementation.md`): `MAX_BOARD_BYTES` (default 40 MB), `MAX_PARTICIPANTS` (default 10), `DB_SIZE_LIMIT_BYTES` (default 800 MB), `DB_SIZE_CACHE_SECONDS` (default 30).
 
 ### Frontend
 

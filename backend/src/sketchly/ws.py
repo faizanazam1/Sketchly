@@ -4,6 +4,7 @@ Protocol (see docs/implementation.md):
 1. First message must be text `{"type":"auth","secret":...}`; otherwise close 4400.
 2. Unknown secret: close 4404. Known: reply with a text `session` message.
 3. Binary frames are y-protocols messages; text frames may be `ping` (answered with `pong`).
+4. A connection beyond the Board's participant limit is closed with 4409 before any session message.
 Secrets are never logged.
 """
 
@@ -24,13 +25,14 @@ from pycrdt import (
 )
 
 from sketchly import awareness, boards_repo
-from sketchly.live import Frame, LiveBoard, LiveBoards, Participant
+from sketchly.live import BoardFull, Frame, LiveBoard, LiveBoards, Participant
 from sketchly.secrets_util import hash_secret
 
 router = APIRouter()
 
 CLOSE_BAD_AUTH = 4400
 CLOSE_NOT_FOUND = 4404
+CLOSE_BOARD_FULL = 4409
 EMPTY_UPDATE = b"\x00\x00"
 
 
@@ -53,6 +55,15 @@ async def board_socket(websocket: WebSocket) -> None:
     role = "viewer" if access.link == "view" else "editor"
     owner = access.link == "owner"
     participant = Participant(role=role, owner=owner)
+    try:
+        live = await registry.join(access.board_id, participant)
+    except BoardFull:
+        await _close(websocket, CLOSE_BOARD_FULL)
+        return
+    except Exception:
+        await _close(websocket, 1011)
+        return
+
     await websocket.send_text(
         json.dumps(
             {
@@ -61,17 +72,10 @@ async def board_socket(websocket: WebSocket) -> None:
                 "role": role,
                 "owner": owner,
                 "locked": access.locked,
-                "overLimit": False,
+                "overLimit": live.over_limit,
             }
         )
     )
-
-    try:
-        live = await registry.join(access.board_id, participant)
-    except Exception:
-        await _close(websocket, 1011)
-        return
-
     sender = asyncio.create_task(_pump(websocket, participant.outbox))
     try:
         participant.outbox.put_nowait(create_sync_message(live.doc))
@@ -137,8 +141,24 @@ async def _handle_binary(
     if participant.role != "editor":
         participant.outbox.put_nowait(json.dumps({"type": "refused", "reason": "viewer"}))
         return
-    live.apply_update(update)
+    _apply_editor_update(registry, live, participant, update)
+
+
+def _apply_editor_update(
+    registry: LiveBoards, live: LiveBoard, participant: Participant, update: bytes
+) -> None:
+    """Apply an Editor's update unless it would take the Board past its size limit.
+
+    A refused update is reported to its sender only. When the Board's over-limit state changes,
+    every connection is told, the sender included.
+    """
+    was_over_limit = live.over_limit
+    if not live.try_apply(update, registry.max_board_bytes):
+        participant.outbox.put_nowait(json.dumps({"type": "refused", "reason": "too_large"}))
+        return
     live.broadcast(participant, create_update_message(update))
+    if live.over_limit != was_over_limit:
+        live.broadcast(None, json.dumps({"type": "overLimit", "overLimit": live.over_limit}))
 
 
 def _handle_text(participant: Participant, text: str) -> None:

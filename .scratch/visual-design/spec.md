@@ -65,6 +65,11 @@ Every colour, size and radius in the app's CSS comes from these custom propertie
 - Styles live in plain CSS files next to their components, using the tokens; inline `style={{…}}` is removed except for values computed at runtime (positions, Participant colours).
 - No dark mode in this work.
 
+## Decisions made during the build
+
+- The Owner link dialog, shown right after Create Board, stays a non-blocking card (no backdrop or focus trap): a backdrop would stop people drawing before they dismiss it, which changes behaviour. (Ticket 03.)
+- Notices float over the top of the canvas, as before, instead of sitting in flow: in flow they would move the canvas whenever one appears. (Ticket 03.)
+
 ## Out of scope
 
 Dark mode, theming, new features, changes to what the canvas draws other than ticket 05, marketing pages.

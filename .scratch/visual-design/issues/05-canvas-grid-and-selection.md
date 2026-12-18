@@ -6,8 +6,12 @@
 
 **Status:** ready-for-agent
 
-- [ ] The grid follows pan and zoom and thins out when zoomed out, checked in screenshots at 3 zoom levels
-- [ ] PNG and SVG exports contain no grid (a unit or e2e test checks this)
-- [ ] Selection, handles and marquee use the accent colour
-- [ ] A repaint with the grid stays under 2 ms at 1440×900 in the existing performance check, with 10,000 Shapes
-- [ ] All tests pass
+- [x] The grid follows pan and zoom and thins out when zoomed out, checked in screenshots at 3 zoom levels
+- [x] PNG and SVG exports contain no grid (a unit or e2e test checks this)
+- [x] Selection, handles and marquee use the accent colour
+- [x] A repaint with the grid stays under 2 ms at 1440×900 in the existing performance check, with 10,000 Shapes
+- [x] All tests pass
+
+## Comments
+
+Builder (design/d05). The canvas paints a dot grid in screen space after clearing and before the Shapes (`src/canvas/grid.ts`): one batched path of 1 device-pixel dots in `--color-border`, every 24 Board units, doubled while closer than 12 px, and nothing once the step would exceed 96. Colours are read once from the CSS custom properties with token fallbacks (`src/canvas/palette.ts`). The Board surface is white through `src/canvas/canvas.css`; the renderer clears to transparent. Selection outline, handles and the marquee use the accent; the marquee is a 1 px accent stroke over an 8% accent fill. The `outline` overlay is shared with shape-placement and box-drawing previews, so those also get the solid marquee style. Other Participants' colours are unchanged. PNG export now paints through `paintExport` in `src/export/png.ts`, which never touches the grid; `src/export/exportGrid.test.ts` guards this.

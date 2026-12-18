@@ -1,0 +1,4 @@
+/* The Board surface is white (--color-surface). The renderer clears to transparent, so this shows through. */
+.board-canvas {
+  background: var(--color-surface);
+}

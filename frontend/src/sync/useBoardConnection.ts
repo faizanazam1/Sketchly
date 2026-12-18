@@ -5,6 +5,7 @@ import { webSocketUrl } from '../api'
 import { apiBaseUrl } from '../config'
 import { waitForServer } from '../health'
 import * as localCopy from './localCopy'
+import { reasonForCloseCode, type DisconnectReason } from './disconnect'
 import {
   WebsocketProvider,
   type ProviderStatus,
@@ -34,15 +35,19 @@ export type BoardConnection =
       readonly refusal: RefusalReason | null
       /** The Board is at or over its size limit: it is read-only for everyone. */
       readonly overLimit: boolean
+      /** Why the server disconnected this tab (its link was replaced or expired). The tab stays read-only. */
+      readonly disconnect: DisconnectReason | null
       /** Presence for this Board; the provider owns it and removes this tab's state on destroy. */
       readonly awareness: Awareness
     }
-  | { readonly phase: 'notFound' }
+  /** The Board is not there for this link: unknown, deleted, or its link expired before connecting. */
+  | { readonly phase: 'notFound'; readonly reason: DisconnectReason | null }
   /** The Board already has its maximum number of Participants (close 4409). */
   | { readonly phase: 'full' }
 
 type Internal =
-  | { readonly phase: 'loading' | 'waking' | 'notFound' | 'full' }
+  | { readonly phase: 'loading' | 'waking' | 'full' }
+  | { readonly phase: 'notFound'; readonly reason: DisconnectReason | null }
   | {
       readonly phase: 'ready'
       readonly board: BoardModel
@@ -52,6 +57,7 @@ type Internal =
       readonly rememberedRole: ParticipantRole
       readonly refusal: RefusalReason | null
       readonly overLimit: boolean
+      readonly disconnect: DisconnectReason | null
       readonly awareness: Awareness
     }
 
@@ -97,7 +103,21 @@ export function useBoardConnection(secret: string): BoardConnection {
         void localCopy.setBoardId(secret, session.boardId)
         void localCopy.setRole(secret, session.role)
       })
+      // The one place that reacts to a server disconnect. Ticket 19 extends it for refused offline edits.
+      const applyDisconnect = (reason: DisconnectReason) => {
+        if (reason === 'deleted') {
+          void localCopy.removeBoard(secret)
+          setInternal({ phase: 'notFound', reason })
+          return
+        }
+        setInternal((prev) =>
+          prev.phase === 'ready' && prev.session !== null
+            ? { ...prev, disconnect: reason }
+            : { phase: 'notFound', reason },
+        )
+      }
       current.on('control', (message) => {
+        if (message.type === 'disconnect') applyDisconnect(message.reason)
         if (message.type === 'refused') {
           setInternal((prev) => (prev.phase === 'ready' ? { ...prev, refusal: message.reason } : prev))
         }
@@ -109,8 +129,10 @@ export function useBoardConnection(secret: string): BoardConnection {
         }
       })
       current.on('closed', ({ code }) => {
-        if (code === 4404) setInternal({ phase: 'notFound' })
+        if (code === 4404) setInternal({ phase: 'notFound', reason: null })
         if (code === 4409) setInternal({ phase: 'full' })
+        const reason = reasonForCloseCode(code)
+        if (reason !== null) applyDisconnect(reason)
       })
       setInternal({
         phase: 'ready',
@@ -121,6 +143,7 @@ export function useBoardConnection(secret: string): BoardConnection {
         rememberedRole,
         refusal: null,
         overLimit: false,
+        disconnect: null,
         awareness: current.awareness,
       })
     })()
@@ -142,6 +165,7 @@ export function useBoardConnection(secret: string): BoardConnection {
     locked: internal.locked,
     refusal: internal.refusal,
     overLimit: internal.overLimit,
+    disconnect: internal.disconnect,
     awareness: internal.awareness,
   }
 }

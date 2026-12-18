@@ -9,6 +9,7 @@ import {
 import * as syncProtocol from 'y-protocols/sync'
 import type * as Y from 'yjs'
 import type { SessionInfo } from './messages'
+import type { DisconnectReason } from './disconnect'
 
 export type { SessionInfo } from './messages'
 
@@ -22,7 +23,7 @@ export type ControlMessage =
   | { readonly type: 'lock'; readonly locked: boolean }
   | { readonly type: 'refused'; readonly reason: RefusalReason }
   | { readonly type: 'overLimit'; readonly overLimit: boolean }
-  | { readonly type: 'disconnect'; readonly reason: 'link_replaced' | 'link_expired' | 'deleted' }
+  | { readonly type: 'disconnect'; readonly reason: DisconnectReason }
 
 export interface ProviderEvents {
   status: ProviderStatus

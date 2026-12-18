@@ -136,6 +136,45 @@ export async function open(secret: string, doc: Y.Doc): Promise<LocalCopy> {
   }
 }
 
+/**
+ * Record a link the Owner replaced. Every registry entry of this Board (they all carry the Owner
+ * secret) learns the new secret, and the new secret gets its own entry, so the link buttons offer it.
+ */
+export async function replaceLinkSecret(
+  ownerSecret: string,
+  link: 'edit' | 'view',
+  newSecret: string,
+): Promise<void> {
+  const registry = readRegistry()
+  const ownerEntry = registry[await hashSecret(ownerSecret)]
+  const links: { editSecret?: string; viewSecret?: string } = {
+    editSecret: ownerEntry?.editSecret,
+    viewSecret: ownerEntry?.viewSecret,
+  }
+  if (link === 'edit') links.editSecret = newSecret
+  else links.viewSecret = newSecret
+  for (const [hash, entry] of Object.entries(registry)) {
+    if (entry.ownerSecret === ownerSecret) registry[hash] = { ...entry, ...links }
+  }
+  const newHash = await hashSecret(newSecret)
+  registry[newHash] = { ...(registry[newHash] ?? {}), secret: newSecret, ownerSecret, ...links }
+  writeRegistry(registry)
+}
+
+/**
+ * Remove every local copy and registry entry of the Board behind `secret`: this link's and, when this
+ * browser knows them, the Edit, View and Owner links'. Used when the Board is deleted.
+ */
+export async function removeBoard(secret: string): Promise<void> {
+  const entry = readRegistry()[await hashSecret(secret)]
+  const secrets = new Set(
+    [secret, entry?.editSecret, entry?.viewSecret, entry?.ownerSecret].filter(
+      (value): value is string => typeof value === 'string',
+    ),
+  )
+  for (const linkSecret of secrets) await remove(linkSecret)
+}
+
 /** Delete the local copy and its registry entry. Used when a Board's local copy is discarded. */
 export async function remove(secret: string): Promise<void> {
   const hash = await hashSecret(secret)

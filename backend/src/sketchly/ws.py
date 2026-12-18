@@ -5,6 +5,8 @@ Protocol (see docs/implementation.md):
 2. Unknown secret: close 4404. Known: reply with a text `session` message.
 3. Binary frames are y-protocols messages; text frames may be `ping` (answered with `pong`).
 4. A connection beyond the Board's participant limit is closed with 4409 before any session message.
+5. An expired link is closed with 4411 before any session message. Disconnects the server makes
+   later (replaced link, expiry, deleted Board) are sent as a `disconnect` message, then the close.
 Secrets are never logged.
 """
 
@@ -25,7 +27,15 @@ from pycrdt import (
 )
 
 from sketchly import awareness, boards_repo
-from sketchly.live import BoardFull, Frame, LiveBoard, LiveBoards, Participant
+from sketchly.live import (
+    BoardFull,
+    BoardMissing,
+    CloseFrame,
+    Frame,
+    LiveBoard,
+    LiveBoards,
+    Participant,
+)
 from sketchly.secrets_util import hash_secret
 
 router = APIRouter()
@@ -33,6 +43,7 @@ router = APIRouter()
 CLOSE_BAD_AUTH = 4400
 CLOSE_NOT_FOUND = 4404
 CLOSE_BOARD_FULL = 4409
+CLOSE_LINK_EXPIRED = 4411
 EMPTY_UPDATE = b"\x00\x00"
 
 
@@ -46,22 +57,38 @@ async def board_socket(websocket: WebSocket) -> None:
 
     pool: AsyncConnectionPool = websocket.app.state.pool
     registry: LiveBoards = websocket.app.state.live_boards
-    async with pool.connection() as conn:
-        access = await boards_repo.find_access(conn, hash_secret(secret))
+    secret_hash = hash_secret(secret)
+    access = await _lookup(pool, secret_hash)
     if access is None:
         await _close(websocket, CLOSE_NOT_FOUND)
+        return
+    if access.expired:
+        await _close(websocket, CLOSE_LINK_EXPIRED)
         return
 
     role = "viewer" if access.link == "view" else "editor"
     owner = access.link == "owner"
-    participant = Participant(role=role, owner=owner)
+    participant = Participant(role=role, owner=owner, link=access.link)
     try:
         live = await registry.join(access.board_id, participant)
     except BoardFull:
         await _close(websocket, CLOSE_BOARD_FULL)
         return
+    except BoardMissing:
+        await _close(websocket, CLOSE_NOT_FOUND)
+        return
     except Exception:
         await _close(websocket, 1011)
+        return
+
+    # A replace, expiry or delete may have landed between the lookup and the join. Each of those
+    # writes to the database before it looks for connections, so checking again now, after the join,
+    # catches every case: either the change was already visible (refused here) or this connection
+    # was in the Board's list when the change looked for it (disconnected there).
+    current = await _lookup(pool, secret_hash)
+    if current is None or current.expired:
+        registry.leave(access.board_id, participant)
+        await _close(websocket, CLOSE_NOT_FOUND if current is None else CLOSE_LINK_EXPIRED)
         return
 
     # The live copy's flag is the current one: an Owner lock may have changed it since the lookup.
@@ -79,20 +106,38 @@ async def board_socket(websocket: WebSocket) -> None:
     )
 
     sender = asyncio.create_task(_pump(websocket, participant.outbox))
+    receiver = asyncio.create_task(_receive_loop(websocket, registry, live, participant))
     try:
         participant.outbox.put_nowait(create_sync_message(live.doc))
         presence = live.presence_frame()
         if presence is not None:
             participant.outbox.put_nowait(presence)
-        await _receive_loop(websocket, registry, live, participant)
-    except WebSocketDisconnect:
-        pass
+        # The connection ends when the client goes away or the server closes it (a disconnect).
+        done, _ = await asyncio.wait({sender, receiver}, return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            _raise_unless_socket_gone(task)
     finally:
         removal = live.remove_announced(participant)
         if removal is not None:
             live.broadcast(participant, removal)
         registry.leave(access.board_id, participant)
         sender.cancel()
+        receiver.cancel()
+
+
+async def _lookup(pool: AsyncConnectionPool, secret_hash: str) -> boards_repo.BoardAccess | None:
+    async with pool.connection() as conn:
+        return await boards_repo.find_access(conn, secret_hash)
+
+
+def _raise_unless_socket_gone(task: asyncio.Task[None]) -> None:
+    """A finished connection task ends normally, or because its socket went away."""
+    if task.cancelled():
+        return
+    error = task.exception()
+    if error is None or isinstance(error, WebSocketDisconnect):
+        return
+    raise error
 
 
 async def _receive_loop(
@@ -116,7 +161,7 @@ async def _receive_loop(
 async def _handle_binary(
     registry: LiveBoards, live: LiveBoard, participant: Participant, data: bytes
 ) -> None:
-    if not data:
+    if not data or live.deleted:
         return
     if data[0] == YMessageType.AWARENESS:
         try:
@@ -194,10 +239,13 @@ async def _read_auth(websocket: WebSocket) -> str | None:
 
 
 async def _pump(websocket: WebSocket, outbox: asyncio.Queue[Frame]) -> None:
-    """Drain one connection's outbox onto its socket until the socket goes away."""
+    """Drain one connection's outbox onto its socket until the socket goes away or is closed."""
     try:
         while True:
             frame: Frame = await outbox.get()
+            if isinstance(frame, CloseFrame):
+                await websocket.close(code=frame.code)
+                return
             if isinstance(frame, bytes):
                 await websocket.send_bytes(frame)
             else:

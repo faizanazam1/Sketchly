@@ -4,16 +4,20 @@ The Owner secret is sent in the header `Authorization: Bearer <ownerSecret>`, ne
 A request without that header gets 401. Any other secret, unknown or an Edit or View secret, gets
 the same 404, so the response never says whether a Board exists. Secrets are never logged.
 
-New Owner actions go on `router` and use the `owner_board` dependency.
+Owner actions: lock and unlock, get the Board's settings (lock and link expiries), replace the Edit
+or View link, set a link's expiry (never, 1, 7 or 30 days), and delete the Board. All of them go on
+`router` and use the `owner_board` dependency.
 """
 
 import uuid
-from typing import Annotated
+from datetime import datetime
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from pydantic import BaseModel
 
 from sketchly import boards_repo
-from sketchly.secrets_util import hash_secret
+from sketchly.secrets_util import hash_secret, new_secret
 
 router = APIRouter(prefix="/api/owner")
 
@@ -62,3 +66,63 @@ async def unlock_board(
 ) -> dict[str, bool]:
     await request.app.state.live_boards.set_locked(board_id, False)
     return {"locked": False}
+
+
+class ExpiryRequest(BaseModel):
+    """Days until the link expires: never (null), 1, 7 or 30."""
+
+    days: Literal[1, 7, 30] | None
+
+
+class BoardSettingsResponse(BaseModel):
+    locked: bool
+    editExpiresAt: datetime | None
+    viewExpiresAt: datetime | None
+
+
+@router.get("/board")
+async def owner_board_settings(
+    request: Request,
+    board_id: Annotated[uuid.UUID, Depends(owner_board)],
+) -> BoardSettingsResponse:
+    async with request.app.state.pool.connection() as conn:
+        settings = await boards_repo.load_settings(conn, board_id)
+    if settings is None:
+        raise HTTPException(status_code=404, detail=_NOT_FOUND)
+    return BoardSettingsResponse(
+        locked=settings.locked,
+        editExpiresAt=settings.edit_expires_at,
+        viewExpiresAt=settings.view_expires_at,
+    )
+
+
+@router.post("/links/{link}/replace")
+async def replace_link(
+    request: Request,
+    link: Literal["edit", "view"],
+    board_id: Annotated[uuid.UUID, Depends(owner_board)],
+) -> dict[str, str]:
+    """Give `link` a new secret. The old one stops at once; its connections are disconnected."""
+    new = new_secret()
+    await request.app.state.live_boards.replace_link(board_id, link, hash_secret(new))
+    return {"secret": new}
+
+
+@router.put("/links/{link}/expiry")
+async def set_link_expiry(
+    request: Request,
+    body: ExpiryRequest,
+    link: Literal["edit", "view"],
+    board_id: Annotated[uuid.UUID, Depends(owner_board)],
+) -> dict[str, datetime | None]:
+    expires_at = await request.app.state.live_boards.set_expiry(board_id, link, body.days)
+    return {"expiresAt": expires_at}
+
+
+@router.delete("/board", status_code=204)
+async def delete_board(
+    request: Request,
+    board_id: Annotated[uuid.UUID, Depends(owner_board)],
+) -> None:
+    """Delete the Board and everything in it. Every connection gets reason deleted."""
+    await request.app.state.live_boards.delete_board(board_id)

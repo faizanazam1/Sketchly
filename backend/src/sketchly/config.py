@@ -11,6 +11,8 @@ DEFAULT_MAX_BOARD_BYTES = 40 * 1024 * 1024
 DEFAULT_MAX_PARTICIPANTS = 10
 DEFAULT_DB_SIZE_LIMIT_BYTES = 800 * 1024 * 1024
 DEFAULT_DB_SIZE_CACHE_SECONDS = 30.0
+# How often live Boards are checked for expired links (EXPIRY_CHECK_SECONDS).
+DEFAULT_EXPIRY_CHECK_SECONDS = 60.0
 
 
 def sqlalchemy_url(database_url: str) -> str:
@@ -39,6 +41,8 @@ class Settings:
     db_size_limit_bytes: int = DEFAULT_DB_SIZE_LIMIT_BYTES
     # How long a database size reading is reused (DB_SIZE_CACHE_SECONDS).
     db_size_cache_seconds: float = DEFAULT_DB_SIZE_CACHE_SECONDS
+    # How often sessions are checked for links that have expired (EXPIRY_CHECK_SECONDS).
+    expiry_check_seconds: float = DEFAULT_EXPIRY_CHECK_SECONDS
 
 
 def load_settings() -> Settings:
@@ -57,5 +61,8 @@ def load_settings() -> Settings:
         db_size_limit_bytes=int(os.environ.get("DB_SIZE_LIMIT_BYTES", DEFAULT_DB_SIZE_LIMIT_BYTES)),
         db_size_cache_seconds=float(
             os.environ.get("DB_SIZE_CACHE_SECONDS", DEFAULT_DB_SIZE_CACHE_SECONDS)
+        ),
+        expiry_check_seconds=float(
+            os.environ.get("EXPIRY_CHECK_SECONDS", DEFAULT_EXPIRY_CHECK_SECONDS)
         ),
     )

@@ -85,7 +85,7 @@ uv run alembic upgrade head        # apply migrations to DATABASE_URL
 uv run uvicorn sketchly.app:app --reload   # or: uv run sketchly
 ```
 
-Environment variables: `DATABASE_URL`, `CORS_ORIGINS` (comma separated, default `http://localhost:5173`), `PORT` (for `sketchly`, default 8000), `FLUSH_INTERVAL_SECONDS` (how often batched Commits are written, default 1), `COMPACTION_THRESHOLD` (log entries before the Board is compacted in place, default 500), and `TEST_DATABASE_URL` (admin URL used to create throwaway test databases). Limits (see `docs/implementation.md`): `MAX_BOARD_BYTES` (default 40 MB), `MAX_PARTICIPANTS` (default 10), `DB_SIZE_LIMIT_BYTES` (default 800 MB), `DB_SIZE_CACHE_SECONDS` (default 30).
+Environment variables: `DATABASE_URL`, `CORS_ORIGINS` (comma separated, default `http://localhost:5173`), `PORT` (for `sketchly`, default 8000), `FLUSH_INTERVAL_SECONDS` (how often batched Commits are written, default 1), `COMPACTION_THRESHOLD` (log entries before the Board is compacted in place, default 500), and `TEST_DATABASE_URL` (admin URL used to create throwaway test databases). Limits (see `docs/implementation.md`): `MAX_BOARD_BYTES` (default 40 MB), `MAX_PARTICIPANTS` (default 10), `DB_SIZE_LIMIT_BYTES` (default 800 MB), `DB_SIZE_CACHE_SECONDS` (default 30). Links: `EXPIRY_CHECK_SECONDS` (how often live sessions are checked for expired links, default 60).
 
 ### Frontend
 

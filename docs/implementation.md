@@ -273,3 +273,29 @@ What exists after ticket 02, and where it departs from the text above:
 - Tests: `frontend/tests/server/limits.test.ts` (a dedicated server with small limits), `backend/tests/test_limits.py`
   (creation threshold; overLimit at the exact limit and refusal of the next update), `frontend/e2e/limits.spec.ts`
   (the 11th tab; over-limit read-only through a routed socket).
+
+## Implementation status (ticket 18)
+
+- Owner endpoints (`backend/src/sketchly/owner.py`, same Bearer auth and 401/404 rules as lock):
+  - `GET /api/owner/board` → `{"locked", "editExpiresAt", "viewExpiresAt"}` (ISO times or null).
+  - `POST /api/owner/links/{edit|view}/replace` → `{"secret": "<new>"}`. Only the new hash is stored; the old one matches nothing from that moment.
+  - `PUT /api/owner/links/{edit|view}/expiry` with `{"days": null|1|7|30}` → `{"expiresAt"}`. Any other value is 422.
+  - `DELETE /api/owner/board` → 204. Removes the Board, its snapshot and log (cascade).
+  - The Owner link never expires.
+- Disconnects (`live.py` `LiveBoard.disconnect`): each affected connection gets `{"type":"disconnect","reason":...}`, then its socket is closed with the matching code. The connection is tracked by the link it authenticated with (`Participant.link`).
+  - `link_replaced` → 4410, `link_expired` → 4411, `deleted` → 4412. Replacement disconnects only the sessions on that link; delete disconnects all.
+- Expiry: checked on connect (an expired link closes 4411 after auth, with no session message) and by a background task every `EXPIRY_CHECK_SECONDS` (default 60). The check only looks at live Boards with connections.
+- Races, guarded on purpose:
+  - Replace and delete write the database first, then look for live connections. A connection joins, then looks its secret up again (`ws.py`). Either the write was already visible (the connection is refused, 4404 or 4411) or the connection was in the list when the write looked (it is disconnected).
+  - Delete marks the live copy `deleted` under its lock, then removes the rows. A deleted copy is never flushed, snapshotted or retired, and no update is applied to it, so nothing can recreate the Board. Its own tables cascade, and a join after the delete gets `BoardMissing` (4404).
+- Client:
+  - `src/sync/disconnect.ts`: the reasons, their plain-words messages, and the close-code mapping. `useBoardConnection` is the one place that acts on them. A `deleted` disconnect removes the local copies (`localCopy.removeBoard`) and shows the "doesn't exist" page with the explanation. A link disconnect keeps the Board on screen, read-only, with the explanation (`data-testid="disconnect-notice"`). An expired link refused on connect shows the same explanation on the "doesn't exist" page.
+  - `src/ui/OwnerMenu.tsx`: lock, Copy Owner link, Replace Edit/View link (the new link is shown with a copy button; the local registry is updated so Copy Edit/View link offers it), expiry per link, and Delete Board behind a confirmation (`delete-confirm`).
+  - Replacing the link this tab itself uses moves the tab to the new link (`BoardPage` navigates, and keeps the replacement in the page state so the Owner still sees it).
+  - Ticket 19 extends `applyDisconnect` in `useBoardConnection.ts` for refused offline edits.
+- Board page layout (ticket 18 part B, the canvas-moved-after-connect fix): nothing that appears after connect takes up room above the canvas. The bar (`.board-bar`, fixed height) holds the status line, the Copy links and the Owner menu toggle; the Owner menu opens as a panel over the canvas. Refusal, disconnect, locked and read-only messages overlay the canvas top (`.board-notices`). The Owner link dialog is `position: fixed`. The canvas's view is created in a layout effect, so the toolbar and the canvas appear in the same frame. Keep new chrome out of the page flow above the canvas. Playwright: `e2e/board.spec.ts` (40 repeats on 6 workers) and the full suite.
+- Tests:
+  - `backend/tests/test_owner_links.py`: auth, validation (days, link name), replace and hash storage, expiry per link and clearing, owner link never expires, delete (rows gone), no secret in logs.
+  - `frontend/tests/server/owner-links.test.ts` (dedicated server with `EXPIRY_CHECK_SECONDS=0.2`): replace refuses the old secret and disconnects only that link's sessions with 4410, the View replacement, expiry by moving `*_expires_at` in Postgres (background disconnect 4411, refused on connect), expiry cleared, delete with late updates (no rows after a wait longer than the flush interval), and the 4412/4404 outcomes.
+  - `frontend/src/api.test.ts` (Owner actions send the secret only in the header), `frontend/src/sync/disconnect.test.ts`.
+  - `frontend/e2e/owner.spec.ts`: replacing the Edit link moves the Owner's tab and disconnects the old Editor with the notice; replacing the View link; expiry; delete with confirmation.

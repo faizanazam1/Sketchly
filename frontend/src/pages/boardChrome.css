@@ -1,0 +1,84 @@
+/*
+ * Board page layout. Nothing that appears after connect may take up room above the canvas: the bar has a
+ * fixed height, and notices and dialogs are placed over the page instead of in its flow.
+ */
+.board-page {
+  position: relative;
+}
+
+.board-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  margin: 4px 0;
+  white-space: nowrap;
+  font: 14px system-ui, sans-serif;
+}
+
+.board-bar > p {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.board-bar > div[role='group'] {
+  margin: 0;
+}
+
+.board-notices {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.board-notice {
+  pointer-events: auto;
+  margin: 0;
+  max-width: min(640px, 100%);
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+  font: 13px system-ui, sans-serif;
+}
+
+.owner-link-dialog {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  width: min(680px, 92vw);
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+}
+
+.owner-menu__panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  width: min(680px, 92vw);
+  padding: 12px;
+  border-radius: 8px;
+  background: #fff;
+  border: 1px solid #d0d4da;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  white-space: normal;
+}

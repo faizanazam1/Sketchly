@@ -9,6 +9,8 @@ interface CopyLinksProps {
   readonly session: SessionInfo | null
   /** The role this tab acts with (the session's, or the one remembered for this link). */
   readonly role: 'editor' | 'viewer'
+  /** Changes when the Owner replaces a link, so the offered links are read again from the registry. */
+  readonly revision?: string | null
 }
 
 /**
@@ -17,7 +19,7 @@ interface CopyLinksProps {
  * View link, and the creator (who knows both secrets) copies either. The Owner link is never
  * offered here.
  */
-export function CopyLinks({ secret, session, role }: CopyLinksProps) {
+export function CopyLinks({ secret, session, role, revision = null }: CopyLinksProps) {
   const [known, setKnown] = useState<localCopy.KnownLinks>({})
   const [status, setStatus] = useState('')
 
@@ -29,7 +31,7 @@ export function CopyLinks({ secret, session, role }: CopyLinksProps) {
     return () => {
       cancelled = true
     }
-  }, [secret])
+  }, [secret, revision])
 
   const effectiveRole = session?.role ?? role
   // The secret this tab opened with is its own link only when the server says it is a plain Edit link.
@@ -45,7 +47,7 @@ export function CopyLinks({ secret, session, role }: CopyLinksProps) {
   }
 
   return (
-    <div role="group" aria-label="Copy links" data-testid="copy-links" style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '8px 0' }}>
+    <div role="group" aria-label="Copy links" data-testid="copy-links" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
       {editSecret !== undefined && (
         <button type="button" data-testid="copy-edit-link" onClick={() => void copy('Edit link', editSecret)}>
           Copy Edit link

@@ -71,7 +71,7 @@ async def test_updates_are_flushed_to_the_log_in_the_background(
     registry = LiveBoards(pool, flush_interval_seconds=0.02, compaction_threshold=500)
     registry.start()
     try:
-        alice = Participant(role="editor", owner=False)
+        alice = Participant(role="editor", owner=False, link="edit")
         live = await registry.join(board_id, alice)
         author = Author()
         live.apply_update(author.edit("a", 1))
@@ -89,7 +89,7 @@ async def test_last_leave_snapshots_and_drops_the_log(
     pool: AsyncConnectionPool, board_id: uuid.UUID, migrated_database: str
 ) -> None:
     registry = LiveBoards(pool, flush_interval_seconds=60, compaction_threshold=500)
-    alice = Participant(role="editor", owner=False)
+    alice = Participant(role="editor", owner=False, link="edit")
     live = await registry.join(board_id, alice)
     author = Author()
     for i in range(5):
@@ -107,7 +107,7 @@ async def test_last_leave_snapshots_and_drops_the_log(
 
     # A fresh registry reloads the same state from the snapshot alone.
     reloaded = LiveBoards(pool)
-    bob = Participant(role="editor", owner=False)
+    bob = Participant(role="editor", owner=False, link="edit")
     copy = await reloaded.join(board_id, bob)
     assert copy.doc.get_update() == author.doc.get_update()
     reloaded.leave(board_id, bob)
@@ -122,7 +122,7 @@ async def test_log_past_the_threshold_is_compacted_into_a_snapshot(
     registry = LiveBoards(pool, flush_interval_seconds=0.02, compaction_threshold=5)
     registry.start()
     try:
-        alice = Participant(role="editor", owner=False)
+        alice = Participant(role="editor", owner=False, link="edit")
         live = await registry.join(board_id, alice)
         author = Author()
         for i in range(5):
@@ -149,13 +149,13 @@ async def test_join_during_the_final_save_sees_every_update(
     pool: AsyncConnectionPool, board_id: uuid.UUID
 ) -> None:
     registry = LiveBoards(pool, flush_interval_seconds=60, compaction_threshold=500)
-    alice = Participant(role="editor", owner=False)
+    alice = Participant(role="editor", owner=False, link="edit")
     live = await registry.join(board_id, alice)
     author = Author()
     live.apply_update(author.edit("first", 1))
     # Leave starts the final save; a new Participant joins before it finishes.
     registry.leave(board_id, alice)
-    bob = Participant(role="editor", owner=False)
+    bob = Participant(role="editor", owner=False, link="edit")
     copy = await registry.join(board_id, bob)
     assert copy.doc.get_update() == author.doc.get_update()
 
@@ -166,7 +166,7 @@ async def test_join_during_the_final_save_sees_every_update(
 
     # After the save, a join that reloads from Postgres sees both edits.
     fresh = LiveBoards(pool)
-    carol = Participant(role="editor", owner=False)
+    carol = Participant(role="editor", owner=False, link="edit")
     reloaded = await fresh.join(board_id, carol)
     assert reloaded.doc.get_update() == author.doc.get_update()
     fresh.leave(board_id, carol)
@@ -177,7 +177,7 @@ async def test_stop_flushes_pending_updates(
     pool: AsyncConnectionPool, board_id: uuid.UUID, migrated_database: str
 ) -> None:
     registry = LiveBoards(pool, flush_interval_seconds=60, compaction_threshold=500)
-    alice = Participant(role="editor", owner=False)
+    alice = Participant(role="editor", owner=False, link="edit")
     live = await registry.join(board_id, alice)
     live.apply_update(Author().edit("x", 1))
     await registry.stop()

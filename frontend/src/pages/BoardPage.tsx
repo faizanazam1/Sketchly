@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import type { Awareness } from 'y-protocols/awareness'
 import { BoardView, type RedrawStats } from '../canvas/BoardView'
@@ -12,13 +12,15 @@ import { loadIdentity, pickColour, saveIdentity, type Identity } from '../presen
 import { CopyLinks } from '../ui/CopyLinks'
 import { ExportMenu } from '../ui/ExportMenu'
 import { OwnerLinkDialog } from '../ui/OwnerLinkDialog'
-import { OwnerMenu } from '../ui/OwnerMenu'
+import { OwnerMenu, type LinkReplacement } from '../ui/OwnerMenu'
 import { StylePanel } from '../ui/StylePanel'
 import { Toolbar } from '../ui/Toolbar'
 import ConnectionBanner from '../sync/ConnectionBanner'
+import { disconnectMessage } from '../sync/disconnect'
 import type { RefusalReason } from '../sync/WebsocketProvider'
 import { useBoardConnection } from '../sync/useBoardConnection'
 import BoardFullScreen from './BoardFullScreen'
+import './boardChrome.css'
 import NotFoundPage from './NotFoundPage'
 import { readOnlyReasonFor } from './readOnlyReason'
 import WakingUpScreen from './WakingUpScreen'
@@ -49,10 +51,28 @@ declare global {
 
 export default function BoardPage() {
   const location = useLocation()
+  const navigate = useNavigate()
   const secret = location.hash.startsWith('#') ? location.hash.slice(1) : location.hash
   const links = (location.state as { links?: BoardLinks } | null)?.links
+  // The last link the Owner replaced. It lives here, outside the session, so it survives the page
+  // moving to the new link when this tab was using the replaced one.
+  const [replacement, setReplacement] = useState<LinkReplacement | null>(null)
   if (secret.length === 0) return <NotFoundPage />
-  return <BoardSession key={secret} secret={secret} links={links} />
+  const onLinkReplaced = (change: LinkReplacement) => {
+    setReplacement(change)
+    if (change.ownTabAffected) {
+      navigate({ pathname: location.pathname, hash: `#${change.secret}` }, { replace: true })
+    }
+  }
+  return (
+    <BoardSession
+      key={secret}
+      secret={secret}
+      links={links}
+      replacement={replacement}
+      onLinkReplaced={onLinkReplaced}
+    />
+  )
 }
 
 const NO_REMOTES: readonly RemotePresence[] = []
@@ -63,7 +83,17 @@ const REFUSAL_TEXT: Record<RefusalReason, string> = {
   too_large: 'Your change was not saved: this Board is over its size limit.',
 }
 
-function BoardSession({ secret, links }: { secret: string; links?: BoardLinks }) {
+interface BoardSessionProps {
+  readonly secret: string
+  readonly links?: BoardLinks
+  readonly replacement: LinkReplacement | null
+  readonly onLinkReplaced: (change: LinkReplacement) => void
+}
+
+/** Read-only reason while this tab is disconnected: its edits would not reach the Board. */
+const DISCONNECTED_READ_ONLY_REASON = 'This tab is disconnected, so changes are not saved to the Board'
+
+function BoardSession({ secret, links, replacement, onLinkReplaced }: BoardSessionProps) {
   const connection = useBoardConnection(secret)
   const navigate = useNavigate()
   const location = useLocation()
@@ -73,15 +103,22 @@ function BoardSession({ secret, links }: { secret: string; links?: BoardLinks })
   // The Owner link is shown once, right after creation. Keep it here, then drop it from the history
   // entry so that a reload does not show it again.
   const [ownerLink, setOwnerLink] = useState<string | null>(links?.owner ?? null)
+  // Set when this Owner deletes the Board from this tab.
+  const [deleted, setDeleted] = useState(false)
   useEffect(() => {
     if (links) navigate(`${location.pathname}${location.hash}`, { replace: true, state: null })
   }, [links, location.pathname, location.hash, navigate])
-  if (connection.phase === 'notFound') return <NotFoundPage />
+  if (deleted) return <NotFoundPage />
+  if (connection.phase === 'notFound') {
+    return <NotFoundPage explanation={connection.reason ? disconnectMessage(connection.reason) : undefined} />
+  }
   if (connection.phase === 'full') return <BoardFullScreen />
   if (connection.phase === 'waking') return <WakingUpScreen />
   if (connection.phase !== 'ready') return null
 
-  const readOnlyReason = readOnlyReasonFor(connection.role, connection.overLimit, connection.locked)
+  const readOnlyReason = connection.disconnect
+    ? DISCONNECTED_READ_ONLY_REASON
+    : readOnlyReasonFor(connection.role, connection.overLimit, connection.locked)
 
   const saveName = (name: string) => {
     const next: Identity = { name, colour: identity?.colour ?? pickColour() }
@@ -90,18 +127,50 @@ function BoardSession({ secret, links }: { secret: string; links?: BoardLinks })
     setRenaming(false)
   }
 
-  return (
-    <main className="board-page">
-      <ConnectionBanner status={connection.status} />
+  const notices = (
+    <>
       {connection.refusal && (
-        <p role="alert" data-testid="refusal-notice">
+        <p role="alert" data-testid="refusal-notice" className="board-notice">
           {REFUSAL_TEXT[connection.refusal]}
         </p>
       )}
+      {connection.disconnect && (
+        <p role="alert" data-testid="disconnect-notice" className="board-notice">
+          {disconnectMessage(connection.disconnect)}
+        </p>
+      )}
+      {connection.locked && (
+        <p data-testid="locked-indicator" className="board-notice">
+          Locked
+        </p>
+      )}
+    </>
+  )
+
+  return (
+    <main className="board-page">
+      {/*
+        The bar has a fixed height: what appears in it after connect (the status, the Copy links, the Owner
+        menu) never moves the canvas. The Owner menu opens as a panel over the canvas instead.
+      */}
+      <div className="board-bar" data-testid="board-bar">
+        {connection.disconnect === null && <ConnectionBanner status={connection.status} />}
+        <CopyLinks
+          secret={secret}
+          session={connection.session}
+          role={connection.role}
+          revision={replacement?.secret ?? null}
+        />
+        <OwnerMenu
+          secret={secret}
+          session={connection.session}
+          locked={connection.locked}
+          replacement={replacement}
+          onLinkReplaced={onLinkReplaced}
+          onDeleted={() => setDeleted(true)}
+        />
+      </div>
       {ownerLink !== null && <OwnerLinkDialog link={ownerLink} onDismiss={() => setOwnerLink(null)} />}
-      {connection.locked && <p data-testid="locked-indicator">Locked</p>}
-      <CopyLinks secret={secret} session={connection.session} role={connection.role} />
-      <OwnerMenu secret={secret} session={connection.session} locked={connection.locked} />
       {identity === null ? (
         <NameDialog title="What should others call you?" submitLabel="Continue" onSubmit={saveName} />
       ) : (
@@ -110,6 +179,7 @@ function BoardSession({ secret, links }: { secret: string; links?: BoardLinks })
           awareness={connection.awareness}
           role={connection.role}
           readOnlyReason={readOnlyReason}
+          notices={notices}
           identity={identity}
           onRename={() => setRenaming(true)}
         />
@@ -133,11 +203,13 @@ interface BoardCanvasProps {
   readonly role: Role
   /** Why this Participant cannot change the Board, or null when it can. */
   readonly readOnlyReason: string | null
+  /** Messages shown over the top of the canvas. They never take up room in the page layout. */
+  readonly notices: ReactNode
   readonly identity: Identity
   readonly onRename: () => void
 }
 
-function BoardCanvas({ board, awareness, role, readOnlyReason, identity, onRename }: BoardCanvasProps) {
+function BoardCanvas({ board, awareness, role, readOnlyReason, notices, identity, onRename }: BoardCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [view, setView] = useState<BoardView | null>(null)
   const [presence, setPresence] = useState<Presence | null>(null)
@@ -156,7 +228,8 @@ function BoardCanvas({ board, awareness, role, readOnlyReason, identity, onRenam
     }
   }, [board])
 
-  useEffect(() => {
+  // A layout effect: the toolbar and the view appear in the same frame as the canvas, never a frame later.
+  useLayoutEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
     const started = initialPresence()
@@ -198,11 +271,6 @@ function BoardCanvas({ board, awareness, role, readOnlyReason, identity, onRenam
 
   return (
     <>
-      {readOnlyReason && (
-        <p role="status" data-testid="read-only-reason">
-          {readOnlyReason}
-        </p>
-      )}
       {view && <Toolbar view={view} />}
       {view && <ExportMenu board={board} view={view} />}
       {view && <StylePanel view={view} />}
@@ -212,6 +280,14 @@ function BoardCanvas({ board, awareness, role, readOnlyReason, identity, onRenam
           data-testid="board-canvas"
           style={{ display: 'block', width: '100%', height: '80vh', touchAction: 'none' }}
         />
+        <div className="board-notices">
+          {readOnlyReason && (
+            <p role="status" data-testid="read-only-reason" className="board-notice">
+              {readOnlyReason}
+            </p>
+          )}
+          {notices}
+        </div>
         <PeopleList self={identity} selfRole={role} remotes={remotes} onRename={onRename} />
       </div>
     </>

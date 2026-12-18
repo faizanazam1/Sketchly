@@ -38,6 +38,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             compaction_threshold=settings.compaction_threshold,
             max_board_bytes=settings.max_board_bytes,
             max_participants=settings.max_participants,
+            expiry_check_seconds=settings.expiry_check_seconds,
         )
         app.state.pool = pool
         app.state.live_boards = live_boards

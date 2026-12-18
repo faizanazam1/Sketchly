@@ -59,3 +59,71 @@ export async function setBoardLocked(
   const body = (await response.json()) as { locked: boolean }
   return body.locked
 }
+
+/** The two links the Owner can replace and set an expiry on. The Owner link never expires. */
+export type ReplaceableLink = 'edit' | 'view'
+
+/** Days until a link expires, or null for never. */
+export type ExpiryDays = 1 | 7 | 30 | null
+
+/** What the Owner sees about the Board: its lock and the expiry of each replaceable link (ISO times, or null). */
+export interface OwnerBoardSettings {
+  readonly locked: boolean
+  readonly editExpiresAt: string | null
+  readonly viewExpiresAt: string | null
+}
+
+/** One Owner request. The Owner secret travels only in the Authorization header. */
+async function ownerRequest(
+  ownerSecret: string,
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  path: string,
+  body: unknown,
+  baseUrl: string,
+): Promise<Response> {
+  const headers: Record<string, string> = { Authorization: `Bearer ${ownerSecret}` }
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  const response = await fetch(`${baseUrl}/api/owner${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (!response.ok) {
+    throw new Error(`The Owner action failed (HTTP ${response.status})`)
+  }
+  return response
+}
+
+/** The Board's lock state and link expiries, for the Owner menu. */
+export async function getOwnerBoard(ownerSecret: string, baseUrl: string = apiBaseUrl()): Promise<OwnerBoardSettings> {
+  const response = await ownerRequest(ownerSecret, 'GET', '/board', undefined, baseUrl)
+  return (await response.json()) as OwnerBoardSettings
+}
+
+/** Replace the Edit or View link. Resolves to the new link secret; the old one stops working at once. */
+export async function replaceLink(
+  ownerSecret: string,
+  link: ReplaceableLink,
+  baseUrl: string = apiBaseUrl(),
+): Promise<string> {
+  const response = await ownerRequest(ownerSecret, 'POST', `/links/${link}/replace`, undefined, baseUrl)
+  const body = (await response.json()) as { secret: string }
+  return body.secret
+}
+
+/** Set a link's expiry: never (null), 1, 7 or 30 days. Resolves to the new expiry (ISO), or null. */
+export async function setLinkExpiry(
+  ownerSecret: string,
+  link: ReplaceableLink,
+  days: ExpiryDays,
+  baseUrl: string = apiBaseUrl(),
+): Promise<string | null> {
+  const response = await ownerRequest(ownerSecret, 'PUT', `/links/${link}/expiry`, { days }, baseUrl)
+  const body = (await response.json()) as { expiresAt: string | null }
+  return body.expiresAt
+}
+
+/** Delete the Board with everything in it. Every connected Participant is disconnected. */
+export async function deleteBoard(ownerSecret: string, baseUrl: string = apiBaseUrl()): Promise<void> {
+  await ownerRequest(ownerSecret, 'DELETE', '/board', undefined, baseUrl)
+}

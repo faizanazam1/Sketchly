@@ -175,7 +175,57 @@ export async function removeBoard(secret: string): Promise<void> {
   for (const linkSecret of secrets) await remove(linkSecret)
 }
 
-/** Delete the local copy and its registry entry. Used when a Board's local copy is discarded. */
+/**
+ * Empty the local copy of the Board behind `secret`, keeping its registry entry. The copy is cleared
+ * in place rather than deleted: deleting a database waits for every other tab that still has it open,
+ * and a new copy has to open straight away. Any persistence still open for the Board is closed first.
+ */
+export async function clearData(secret: string): Promise<void> {
+  const hash = await hashSecret(secret)
+  const open = openCopies.get(hash)
+  if (open) {
+    openCopies.delete(hash)
+    await open.destroy()
+  }
+  await emptyDatabase(DATABASE_PREFIX + hash)
+}
+
+function emptyDatabase(name: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    // Opening without a version never creates a database here: an upgrade that is aborted leaves nothing behind.
+    const request = indexedDB.open(name)
+    request.onupgradeneeded = () => request.transaction?.abort()
+    request.onerror = () => {
+      if (request.error?.name === 'AbortError') resolve()
+      else reject(request.error)
+    }
+    request.onsuccess = () => {
+      const db = request.result
+      const stores = ['updates', 'custom'].filter((store) => db.objectStoreNames.contains(store))
+      if (stores.length === 0) {
+        db.close()
+        resolve()
+        return
+      }
+      const transaction = db.transaction(stores, 'readwrite')
+      for (const store of stores) transaction.objectStore(store).clear()
+      transaction.oncomplete = () => {
+        db.close()
+        resolve()
+      }
+      transaction.onerror = () => {
+        db.close()
+        reject(transaction.error)
+      }
+      transaction.onabort = () => {
+        db.close()
+        reject(transaction.error)
+      }
+    }
+  })
+}
+
+/** Delete the local copy and its registry entry. Used when the Board is gone or its link is dead. */
 export async function remove(secret: string): Promise<void> {
   const hash = await hashSecret(secret)
   const open = openCopies.get(hash)

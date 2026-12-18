@@ -299,3 +299,17 @@ What exists after ticket 02, and where it departs from the text above:
   - `frontend/tests/server/owner-links.test.ts` (dedicated server with `EXPIRY_CHECK_SECONDS=0.2`): replace refuses the old secret and disconnects only that link's sessions with 4410, the View replacement, expiry by moving `*_expires_at` in Postgres (background disconnect 4411, refused on connect), expiry cleared, delete with late updates (no rows after a wait longer than the flush interval), and the 4412/4404 outcomes.
   - `frontend/src/api.test.ts` (Owner actions send the secret only in the header), `frontend/src/sync/disconnect.test.ts`.
   - `frontend/e2e/owner.spec.ts`: replacing the Edit link moves the Owner's tab and disconnects the old Editor with the notice; replacing the View link; expiry; delete with confirmation.
+
+## Implementation status (ticket 19)
+
+- Refusal (`refused`, reasons `locked`, `too_large`, `viewer`): `WebsocketProvider` freezes on the first one, before the control message is emitted.
+  A frozen provider (`frozen`, `freeze()`) never sends local changes again, applies no sync messages (so nothing from the Board can merge into the refused copy), and does not reconnect if the socket drops. Presence and control messages still flow, so the tab keeps seeing lock and limit changes.
+- `sync/useBoardConnection.ts` shows the refusal (`refused-notice`, `ui/MyVersion.tsx`) with `sync/refusal.ts` wording, "Download my version (PNG|SVG)" (`exportBoard` on the local copy, `sketchly-board.png|svg`) and "Discard my changes". Until discarded, the tab is read-only (`REFUSED_READ_ONLY_REASON`), even if the Owner unlocks.
+- On the first refusal the IndexedDB copy is closed and emptied at once (`localCopy.clearData`); only the in-memory Board keeps the refused changes, for the downloads. So reloading, or opening the Board in another tab, without pressing Discard cannot send them again.
+- `discardLocalChanges()` (on the ready connection) runs the bootstrap effect again: the old provider and local copy are closed, `localCopy.clearData` empties the Board's IndexedDB stores in place (no database deletion, which waits for other tabs), and a new BoardModel (new client ID) is opened and connected. The old copy is never written back.
+- Disconnects: `link_replaced` and `link_expired` close the local copy first, then remove it (`localCopy.remove`), keep the Board on screen read-only, and show the "Download my version" buttons under `disconnect-notice`. A 4404 close (unknown Board or link) also removes the local copy. `deleted` keeps its behaviour (`removeBoard` for every link), with the copy closed first.
+- Tests:
+  - `frontend/src/sync/WebsocketProvider.test.ts` (`WebsocketProvider refusals`): local changes sent until a refusal; freeze stops sends and incoming sync; no reconnect while frozen; control messages still delivered.
+  - `frontend/src/sync/refusal.test.ts`: every reason names the refusal in plain words.
+  - `frontend/e2e/refused.spec.ts`: offline edit refused after the Owner locks; both downloads; discard; reload; unlock (the refused edit never returns). Refused, then reload without Discard after an unlock: the refused edit never returns. Link replaced while connected: the notice offers downloads; the local copy is gone; reloading the old link shows the doesn't-exist page.
+  - The server side is covered by `frontend/tests/server/lock.test.ts` (refused updates are not seen by others and not stored, also after a restart).

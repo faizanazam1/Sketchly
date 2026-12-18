@@ -56,7 +56,7 @@ Built and working:
 - Offline use: the Board is kept in IndexedDB and opens without a connection. A connection banner shows `connected`, `connecting` or `offline`.
 - Persistence: Commits are saved to Postgres in batches, and the Board is compacted when its last Participant leaves.
 
-Not built yet (tracked in `.scratch/sketchly-whiteboard/issues/`): Previews of in-progress strokes and drags (ticket 10), the Viewer experience for View links (ticket 11), the per-Board size and Participant limits (ticket 14), Owner lock and unlock (ticket 17), replacing and expiring links and deleting a Board (ticket 18), and the notice and download for refused offline changes (ticket 19).
+Not built yet (tracked in `.scratch/sketchly-whiteboard/issues/`): Previews of in-progress strokes and drags (ticket 10), the Viewer experience for View links (ticket 11), the per-Board size and Participant limits (ticket 14), Owner lock and unlock (ticket 17), and replacing and expiring links and deleting a Board (ticket 18).
 
 ## Conflict lab
 

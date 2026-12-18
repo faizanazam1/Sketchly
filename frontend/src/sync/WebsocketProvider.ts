@@ -89,6 +89,7 @@ export class WebsocketProvider {
   private attempts = 0
   private retryTimer: ReturnType<typeof setTimeout> | null = null
   private stopped = false
+  private frozenState = false
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null
   private pongDeadline: ReturnType<typeof setTimeout> | null = null
 
@@ -113,6 +114,22 @@ export class WebsocketProvider {
 
   get sessionInfo(): SessionInfo | null {
     return this.session
+  }
+
+  /**
+   * True once the server has refused an update from this tab. A frozen provider never sends local
+   * changes again, applies no sync messages, and does not reconnect, so refused changes cannot reach
+   * the Board. Presence and control messages still flow.
+   */
+  get frozen(): boolean {
+    return this.frozenState
+  }
+
+  /** Stop sending local changes and applying sync messages (see `frozen`). Idempotent. */
+  freeze(): void {
+    if (this.frozenState || this.stopped) return
+    this.frozenState = true
+    this.doc.off('update', this.handleLocalUpdate)
   }
 
   /** Subscribe to an event; returns the function that unsubscribes. */
@@ -187,6 +204,7 @@ export class WebsocketProvider {
   }
 
   private scheduleReconnect(): void {
+    if (this.frozenState) return
     const delay = Math.min(this.maxBackoffMs, this.minBackoffMs * 2 ** this.attempts)
     this.attempts += 1
     this.retryTimer = setTimeout(() => {
@@ -204,7 +222,8 @@ export class WebsocketProvider {
     const bytes = new Uint8Array(data)
     const decoder = decoding.createDecoder(bytes)
     const messageType = decoding.readVarUint(decoder)
-    if (messageType === MESSAGE_SYNC) {
+    // A frozen copy must not merge anything from the Board: its state may hold refused changes.
+    if (messageType === MESSAGE_SYNC && !this.frozenState) {
       const encoder = encoding.createEncoder()
       encoding.writeVarUint(encoder, MESSAGE_SYNC)
       const syncType = syncProtocol.readSyncMessage(decoder, encoder, this.doc, this)
@@ -240,6 +259,8 @@ export class WebsocketProvider {
       return
     }
     if (message.type === 'pong') return
+    // The first refusal freezes the copy before anyone hears about it.
+    if (message.type === 'refused') this.freeze()
     this.emit('control', message as ControlMessage)
   }
 

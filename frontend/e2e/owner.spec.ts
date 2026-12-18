@@ -74,7 +74,7 @@ test('the Owner locks in one tab: an editor tab disables its tools and shows Loc
     await ownerPage.evaluate(() => {
       window.__sketchly?.board.createShape({ kind: 'rectangle', x: 300, y: 300, width: 50, height: 50 })
     })
-    await expect(ownerPage.getByTestId('refusal-notice')).toContainText('locked')
+    await expect(ownerPage.getByTestId('refused-notice')).toContainText('locked')
     await expect.poll(() => shapeCount(editorPage)).toBe(1)
     await expect(ownerPage.getByTestId('owner-lock-toggle')).toHaveText('Unlock Board')
 

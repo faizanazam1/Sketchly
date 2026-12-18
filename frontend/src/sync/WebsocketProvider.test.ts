@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as encoding from 'lib0/encoding'
+import * as syncProtocol from 'y-protocols/sync'
 import * as Y from 'yjs'
 import { WebsocketProvider, type ProviderStatus } from './WebsocketProvider'
 
@@ -40,6 +42,10 @@ class FakeSocket {
 
   receiveText(message: unknown): void {
     this.onmessage?.({ data: JSON.stringify(message) } as MessageEvent)
+  }
+
+  receiveBinary(bytes: Uint8Array): void {
+    this.onmessage?.({ data: bytes.buffer.slice(0) } as MessageEvent)
   }
 }
 
@@ -146,5 +152,115 @@ describe('WebsocketProvider heartbeat', () => {
     vi.advanceTimersByTime(60_000)
     expect(textFrames(socket).some((m) => (m as { type: string }).type === 'ping')).toBe(false)
     expect(FakeSocket.instances).toHaveLength(1)
+  })
+})
+
+/** A sync update frame from another Participant, as the server relays it. */
+function remoteUpdateFrame(update: Uint8Array): Uint8Array {
+  const encoder = encoding.createEncoder()
+  encoding.writeVarUint(encoder, 0)
+  syncProtocol.writeUpdate(encoder, update)
+  return encoding.toUint8Array(encoder)
+}
+
+function binaryFrames(socket: FakeSocket): Array<string | Uint8Array> {
+  return socket.sent.filter((frame) => typeof frame !== 'string')
+}
+
+describe('WebsocketProvider refusals', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    FakeSocket.instances = []
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function create(doc = new Y.Doc()): { provider: WebsocketProvider; doc: Y.Doc } {
+    const provider = new WebsocketProvider({
+      url: 'ws://test/api/ws',
+      secret: 'secret',
+      doc,
+      WebSocketImpl: FakeSocket as unknown as typeof WebSocket,
+      heartbeatIntervalMs: 20_000,
+      heartbeatTimeoutMs: 10_000,
+      minBackoffMs: 500,
+      maxBackoffMs: 500,
+    })
+    return { provider, doc }
+  }
+
+  it('sends local changes while not refused', () => {
+    const { provider, doc } = create()
+    const socket = connectAndSession()
+    const before = binaryFrames(socket).length
+    doc.getMap('shapes').set('a', 1)
+    expect(binaryFrames(socket).length).toBeGreaterThan(before)
+    expect(provider.frozen).toBe(false)
+    provider.destroy()
+  })
+
+  it('freezes on the first refusal: local changes are no longer sent, and the refusal is still reported', () => {
+    const { provider, doc } = create()
+    const socket = connectAndSession()
+    const reasons: string[] = []
+    provider.on('control', (message) => {
+      if (message.type === 'refused') reasons.push(message.reason)
+    })
+
+    socket.receiveText({ type: 'refused', reason: 'locked' })
+    expect(provider.frozen).toBe(true)
+    expect(reasons).toEqual(['locked'])
+
+    const before = binaryFrames(socket).length
+    doc.getMap('shapes').set('offline', 1)
+    expect(binaryFrames(socket)).toHaveLength(before)
+    provider.destroy()
+  })
+
+  it('a frozen copy does not apply the Board\'s sync messages', () => {
+    const { provider, doc } = create()
+    const socket = connectAndSession()
+    socket.receiveText({ type: 'refused', reason: 'viewer' })
+
+    const remote = new Y.Doc()
+    remote.getMap('shapes').set('fromBoard', 1)
+    socket.receiveBinary(remoteUpdateFrame(Y.encodeStateAsUpdate(remote)))
+    expect(doc.getMap('shapes').has('fromBoard')).toBe(false)
+    provider.destroy()
+  })
+
+  it('a frozen copy does not reconnect after the socket drops', () => {
+    const { provider } = create()
+    const socket = connectAndSession()
+    socket.receiveText({ type: 'refused', reason: 'too_large' })
+    socket.close(1006, 'dropped')
+
+    vi.advanceTimersByTime(60_000)
+    expect(FakeSocket.instances).toHaveLength(1)
+    expect(provider.status).toBe('offline')
+    provider.destroy()
+  })
+
+  it('still delivers control messages after a freeze, so the Owner\'s lock state stays current', () => {
+    const { provider } = create()
+    const socket = connectAndSession()
+    socket.receiveText({ type: 'refused', reason: 'locked' })
+    const seen: string[] = []
+    provider.on('control', (message) => seen.push(message.type))
+    socket.receiveText({ type: 'lock', locked: false })
+    expect(seen).toEqual(['lock'])
+    provider.destroy()
+  })
+
+  it('freeze is idempotent and does nothing after destroy', () => {
+    const { provider } = create()
+    connectAndSession()
+    provider.destroy()
+    expect(() => {
+      provider.freeze()
+      provider.freeze()
+    }).not.toThrow()
   })
 })

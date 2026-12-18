@@ -142,11 +142,13 @@ describe('Participant limit on the server', () => {
       new TestClient(board.viewSecret, { baseUrl: server.baseUrl }),
       new TestClient(board.ownerSecret, { baseUrl: server.baseUrl }),
     ]
-    const extra = new TestClient(board.editSecret, { baseUrl: server.baseUrl })
+    let extra: TestClient | null = null
     const closedWith: number[] = []
-    extra.provider.on('closed', ({ code }) => closedWith.push(code))
     try {
+      // The extra connection starts only once the three have their places, so it is always the one refused.
       await Promise.all(connected.map((client) => client.synced()))
+      extra = new TestClient(board.editSecret, { baseUrl: server.baseUrl })
+      extra.provider.on('closed', ({ code }) => closedWith.push(code))
       await waitFor(() => closedWith.length === 1, 10_000, 'the extra connection was not closed')
       expect(closedWith).toEqual([4409])
       expect(extra.provider.sessionInfo).toBeNull()
@@ -162,7 +164,8 @@ describe('Participant limit on the server', () => {
         replacement.close()
       }
     } finally {
-      for (const client of [...connected, extra]) client.close()
+      for (const client of connected) client.close()
+      extra?.close()
     }
   })
 })

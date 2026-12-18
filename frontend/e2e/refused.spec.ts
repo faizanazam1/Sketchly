@@ -147,6 +147,51 @@ test('offline edits refused after the Owner locks are offered as a download, dis
   }
 })
 
+test('refused edits never come back after a reload without Discard, even once the Owner unlocks', async ({ browser }) => {
+  const ownerContext = await browser.newContext()
+  const ownerPage = await ownerContext.newPage()
+  const editorContext = await browser.newContext()
+  const editorPage = await editorContext.newPage()
+  try {
+    const network = await controlNetwork(editorPage)
+    const editUrl = await createBoard(ownerPage)
+    await openConnected(editorPage, editUrl)
+    await drawRectangle(editorPage, 100)
+    await expect.poll(() => shapeCount(ownerPage)).toBe(1)
+
+    network.mode = 'reject'
+    network.cut()
+    await editorContext.setOffline(true)
+    await expect(editorPage.getByTestId('connection-status')).toHaveAttribute('data-status', 'offline')
+    await drawRectangle(editorPage, OFFLINE_RECTANGLE_OFFSET)
+    await expect.poll(() => shapeCount(editorPage)).toBe(2)
+
+    await openOwnerMenu(ownerPage)
+    await ownerPage.getByTestId('owner-lock-toggle').click()
+    await expect(ownerPage.getByTestId('locked-indicator')).toBeVisible()
+
+    network.mode = 'open'
+    await editorContext.setOffline(false)
+    await expect(editorPage.getByTestId('refused-notice')).toContainText('locked')
+
+    // The Owner unlocks first, then the editor reloads without pressing Discard.
+    await openOwnerMenu(ownerPage)
+    await ownerPage.getByTestId('owner-lock-toggle').click()
+    await expect(ownerPage.getByTestId('locked-indicator')).toHaveCount(0)
+    await editorPage.reload()
+    await expect(editorPage.getByTestId('connection-status')).toHaveAttribute('data-status', 'connected')
+    await expect(editorPage.getByTestId('tool-rectangle')).toBeEnabled()
+    await expect.poll(() => shapeCount(editorPage)).toBe(1)
+    // Give any resent update time to arrive: the Owner's tab must still have only the first rectangle.
+    await editorPage.waitForTimeout(1000)
+    expect(await shapeCount(ownerPage)).toBe(1)
+    expect(await shapeCount(editorPage)).toBe(1)
+  } finally {
+    await ownerContext.close()
+    await editorContext.close()
+  }
+})
+
 test('a link replaced while connected: the notice offers downloads, and the local copy is gone after a reload', async ({ browser }) => {
   const ownerContext = await browser.newContext()
   const ownerPage = await ownerContext.newPage()

@@ -146,6 +146,12 @@ export function useBoardConnection(secret: string): BoardConnection {
       current.on('control', (message) => {
         if (message.type === 'disconnect') applyDisconnect(message.reason)
         if (message.type === 'refused') {
+          // The local copy now holds changes the Board refused. Empty it at once, so a reload or another
+          // tab can never send them again; the in-memory Board stays for "Download my version".
+          if (copy !== null) {
+            endLocalCopy()
+            void localCopy.clearData(secret)
+          }
           setInternal((prev) => (prev.phase === 'ready' ? { ...prev, refusal: message.reason } : prev))
         }
         if (message.type === 'lock') {

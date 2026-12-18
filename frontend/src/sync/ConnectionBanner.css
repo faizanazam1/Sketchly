@@ -4,21 +4,28 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
+  height: 26px;
   margin: 0;
+  padding: 0 10px 0 9px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
   font-size: var(--text-sm);
+  font-weight: 500;
   color: var(--color-text-muted);
 }
 
 .connection-status__dot {
   flex: none;
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--color-text-muted);
 }
 
 .connection-status[data-status='connected'] .connection-status__dot {
   background: var(--color-success);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-success) 18%, transparent);
 }
 
 .connection-status[data-status='connecting'] .connection-status__dot {

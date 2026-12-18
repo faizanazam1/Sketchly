@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { Brand } from '../ui/Brand'
 import './CenteredPage.css'
 
 interface CenteredPageProps {
@@ -8,7 +9,11 @@ interface CenteredPageProps {
 }
 
 /** The layout for the pages outside a Board: a wordmark over a narrow card, centred on the page background. */
-export default function CenteredPage({ wordmark = <p className="centered-page__brand">Sketchly</p>, children }: CenteredPageProps) {
+export default function CenteredPage({ wordmark = (
+    <p className="centered-page__brand">
+      <Brand />
+    </p>
+  ), children }: CenteredPageProps) {
   return (
     <main className="centered-page">
       <div className="centered-page__column">

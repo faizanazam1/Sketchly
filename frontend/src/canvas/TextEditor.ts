@@ -1,3 +1,4 @@
+import { canvasPalette } from './palette'
 import type { BoardModel } from '../board/BoardModel'
 import type { Box, Shape } from '../board/types'
 import { lineHeightOf, TEXT_PADDING } from './textLayout'
@@ -71,7 +72,7 @@ export class TextEditor {
     style.lineHeight = `${lineHeight}px`
     style.color = shape.strokeColor
     style.background = shape.kind === 'sticky' ? shape.stickyColor : 'transparent'
-    style.border = '1px dashed #4a7bd0'
+    style.border = `1px dashed ${canvasPalette().accent}`
     style.outline = 'none'
     style.resize = 'none'
     style.overflow = 'hidden'

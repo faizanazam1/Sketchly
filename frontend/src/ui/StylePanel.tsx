@@ -41,7 +41,7 @@ interface StylePanelProps {
 }
 
 /**
- * Style and stacking controls for the selected Shapes, shown in the tool bar only while something is
+ * Style and stacking controls for the selected Shapes, shown over the Board only while something is
  * selected. Each change is one Commit. The chosen style also becomes the style of new Shapes.
  */
 export function StylePanel({ view }: StylePanelProps) {
@@ -53,7 +53,6 @@ export function StylePanel({ view }: StylePanelProps) {
 
   return (
     <>
-      <span className="tool-bar__divider" aria-hidden="true" />
       {/* A disabled fieldset disables every control in it while the Board is read-only. */}
       <fieldset
         role="toolbar"

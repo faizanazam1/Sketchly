@@ -10,8 +10,8 @@ vi.mock('../canvas/grid', async (importOriginal) => {
   return { ...actual, paintGrid: vi.fn(actual.paintGrid) }
 })
 
-const GRID_COLOUR = '#e3e0da'
-const ACCENT = '#2f5bd3'
+const GRID_COLOUR = '#d3cec5'
+const ACCENT = '#4f46e5'
 
 function sampleShapes() {
   const board = new BoardModel()

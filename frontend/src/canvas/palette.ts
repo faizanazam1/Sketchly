@@ -5,13 +5,14 @@
  */
 export interface CanvasPalette {
   readonly accent: string
-  readonly border: string
+  /** The Board's dot grid. */
+  readonly grid: string
   readonly surface: string
 }
 
 export const FALLBACK_PALETTE: CanvasPalette = {
-  accent: '#2f5bd3',
-  border: '#e3e0da',
+  accent: '#4f46e5',
+  grid: '#d3cec5',
   surface: '#ffffff',
 }
 
@@ -30,7 +31,7 @@ function readPalette(): CanvasPalette {
   const read = (name: string, fallback: string): string => style.getPropertyValue(name).trim() || fallback
   return {
     accent: read('--color-accent', FALLBACK_PALETTE.accent),
-    border: read('--color-border', FALLBACK_PALETTE.border),
+    grid: read('--color-grid', FALLBACK_PALETTE.grid),
     surface: read('--color-surface', FALLBACK_PALETTE.surface),
   }
 }

@@ -25,36 +25,41 @@
 .tool-bar__group {
   display: flex;
   align-items: center;
-  gap: 1px;
+  gap: 2px;
 }
 
 .tool-bar__divider {
   flex: none;
   width: 1px;
   height: 20px;
-  margin: 0 var(--space-1);
+  margin: 0 6px;
   background: var(--color-border);
 }
 
 /*
- * Icon-only buttons are ghosts: no border and no background at rest. Hover shows the muted surface; the
- * active tool (pressed) takes the accent colours. Disabled keeps the base muted look.
+ * Icon-only buttons are ghosts: no border, no background and no shadow at rest. Hover shows the muted surface;
+ * the active tool (pressed) is a solid accent tile with a white icon. Disabled keeps the base muted look.
  */
 .tool-button {
   width: var(--control-height);
   min-width: var(--control-height);
   padding: 0;
   border-color: transparent;
+  border-radius: 10px;
   background: transparent;
+  box-shadow: none;
+  color: var(--color-text);
 }
 
 .tool-button:hover:not(:disabled) {
+  border-color: transparent;
   background: var(--color-surface-muted);
 }
 
 .tool-button[aria-pressed='true'],
 .tool-button[aria-pressed='true']:hover:not(:disabled) {
   border-color: transparent;
-  background: var(--color-accent-soft);
-  color: var(--color-accent);
+  background: var(--color-accent);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.14);
+  color: #ffffff;
 }

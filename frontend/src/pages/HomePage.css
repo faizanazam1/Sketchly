@@ -1,26 +1,124 @@
-/* The home page: the card's contents. The layout itself is CenteredPage. */
-.home__lede {
-  margin: 0;
-  font-size: var(--text-lg);
-  color: var(--color-text);
+/*
+ * The home page: the mark, one sentence and the two ways in, centred on the page background. A faint dot grid,
+ * the same as the Board's, sits behind it.
+ */
+.home {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: var(--space-6) var(--space-4);
+  background-color: var(--color-bg);
+  background-image: radial-gradient(circle at 1px 1px, var(--color-border-strong) 1px, transparent 0);
+  background-size: 24px 24px;
+  font-family: var(--font-sans);
 }
 
-.home__status,
+/* A soft glow behind the hero, so the grid fades out under the text. */
+.home::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 520px 360px at 50% 46%, var(--color-bg) 35%, transparent 100%);
+  pointer-events: none;
+}
+
+.home__hero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-5);
+  max-width: 520px;
+  text-align: center;
+}
+
+.home__title {
+  margin: 0;
+  font-size: inherit;
+}
+
+.home__lede {
+  margin: 0;
+  max-width: 420px;
+  text-wrap: balance;
+  font-size: 18px;
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+.home__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.home__create {
+  min-height: 44px;
+  padding: 0 var(--space-5) 0 18px;
+  border-radius: var(--radius-md);
+  font-size: 15px;
+}
+
+/* The Conflict lab link looks like a secondary button. */
+.home__secondary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--color-text);
+  font-size: 15px;
+  font-weight: 500;
+  text-decoration: none;
+  transition:
+    background-color var(--duration) ease,
+    border-color var(--duration) ease;
+}
+
+.home__secondary:hover {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-muted);
+}
+
 .home__lab {
   margin: 0;
+  max-width: 360px;
   font-size: var(--text-sm);
   color: var(--color-text-muted);
 }
 
+/* The backend status: a small chip pinned to the bottom of the page. */
 .home__status {
+  position: absolute;
+  bottom: var(--space-5);
+  left: 50%;
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  margin: 0;
+  padding: 4px 12px 4px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  transform: translateX(-50%);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-text-muted);
+  white-space: nowrap;
 }
 
 .home__dot {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   flex: none;
   border-radius: 50%;
   background: var(--color-text-muted);
@@ -28,6 +126,7 @@
 
 .home__dot--ok {
   background: var(--color-success);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-success) 18%, transparent);
 }
 
 .home__dot--unreachable {
@@ -36,4 +135,14 @@
 
 .home__dot--checking {
   background: var(--color-warning);
+}
+
+@media (max-width: 719px) {
+  .home__hero {
+    gap: var(--space-4);
+  }
+
+  .home__lede {
+    font-size: var(--text-lg);
+  }
 }

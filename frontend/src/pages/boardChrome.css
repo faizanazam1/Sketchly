@@ -1,7 +1,7 @@
 /*
- * Board page layout. The page fills the window: a header, a tool bar and the canvas area below them, all in
- * normal flow. The two bars have fixed heights, so the canvas never moves when the page connects. Nothing
- * that appears after connect takes up room above the canvas; notices and dialogs are placed over the page.
+ * Board page layout. The page fills the window: a slim header on the page background, then the Board as a
+ * white card that fills the rest. The header has a fixed height and the card a fixed inset, so the canvas never
+ * moves when the page connects. Everything else floats over the card (see BoardPage.tsx).
  */
 .board-page {
   position: relative;
@@ -10,6 +10,7 @@
   height: 100vh;
   height: 100dvh;
   padding: 0;
+  background: var(--color-bg);
 }
 
 .board-header {
@@ -19,34 +20,22 @@
   align-items: center;
   gap: var(--space-3);
   flex: none;
-  height: 48px;
+  height: 60px;
   min-width: 0;
-  padding: 0 var(--space-4);
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-surface);
+  padding: 0 var(--space-4) 0 var(--space-5);
   font-family: var(--font-sans);
   font-size: var(--text-md);
 }
 
-.board-header__wordmark {
+.board-header__home {
+  display: inline-flex;
   flex: none;
-  color: var(--color-text);
-  font-size: var(--text-lg);
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  text-decoration: none;
   border-radius: var(--radius-sm);
+  text-decoration: none;
 }
 
-.board-header__wordmark:hover {
-  color: var(--color-accent);
-}
-
-.board-header__divider {
-  flex: none;
-  width: 1px;
-  height: 16px;
-  background: var(--color-border);
+.board-header__home:hover .brand__mark {
+  background: var(--color-accent-hover);
 }
 
 .board-header > .connection-status {
@@ -61,24 +50,17 @@
   margin-left: auto;
 }
 
-.board-toolbar {
-  display: flex;
-  align-items: stretch;
-  flex: none;
-  height: 44px;
-  min-width: 0;
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-surface);
-}
-
-.board-toolbar > .tool-bar {
-  flex: 1 1 auto;
-}
-
+/* The Board card. Its canvas fills it; the card's own edge is a hairline border and a faint shadow. */
 .board-canvas-area {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
+  margin: 0 var(--space-3) var(--space-3);
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
 }
 
 .board-canvas {
@@ -90,36 +72,70 @@
   touch-action: none;
 }
 
-/* Phone: the header keeps to one line, its link buttons show icons only (see CopyLinks.css). */
-@media (max-width: 719px) {
-  .board-header {
-    gap: var(--space-2);
-    padding: 0 var(--space-2);
-  }
-
-  .board-header__divider {
-    display: none;
-  }
+/* Floating controls share one look: a white pill with a hairline border and a soft lift. */
+.board-dock > .tool-bar,
+.board-style > .style-panel {
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-popover);
 }
 
-.board-notices {
+/* The tool dock, centred at the bottom of the Board. */
+.board-dock {
   position: absolute;
-  top: 8px;
-  left: 8px;
-  right: 8px;
+  left: 50%;
+  bottom: var(--space-4);
   z-index: 3;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
+  justify-content: center;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--space-3));
+  transform: translateX(-50%);
   pointer-events: none;
 }
 
-/* On a phone the notices stop short of the People card at the top right. */
-@media (max-width: 720px) {
-  .board-notices {
-    right: 156px;
-  }
+.board-dock > .tool-bar {
+  height: auto;
+  padding: 6px;
+  pointer-events: auto;
+}
+
+/* The style controls float just above the dock while something is selected. */
+.board-style {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--space-4) + 62px);
+  z-index: 3;
+  display: flex;
+  justify-content: center;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--space-3));
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.board-style > .style-panel {
+  max-width: 100%;
+  padding: 6px var(--space-3);
+  overflow-x: auto;
+  scrollbar-width: none;
+  pointer-events: auto;
+}
+
+/* Notices sit at the top centre of the Board, one under another. */
+.board-notices {
+  position: absolute;
+  top: var(--space-3);
+  left: 50%;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  width: min(560px, calc(100% - 2 * var(--space-3)));
+  transform: translateX(-50%);
+  pointer-events: none;
 }
 
 /* The Owner toggle's chevron turns over while the menu is open. */
@@ -129,4 +145,39 @@
 
 .owner-menu__toggle[aria-expanded='true'] .owner-menu__chevron {
   transform: rotate(180deg);
+}
+
+/* Phone: a tighter header and card, the dock across the bottom, and notices that keep clear of People. */
+@media (max-width: 719px) {
+  .board-header {
+    gap: var(--space-2);
+    height: 56px;
+    padding: 0 var(--space-2) 0 var(--space-3);
+  }
+
+  .board-header .brand__name {
+    display: none;
+  }
+
+  .board-canvas-area {
+    margin: 0 var(--space-2) var(--space-2);
+    border-radius: var(--radius-md);
+  }
+
+  .board-dock {
+    bottom: var(--space-2);
+  }
+
+  .board-style {
+    bottom: calc(var(--space-2) + 62px);
+  }
+
+  .board-notices {
+    top: var(--space-2);
+    left: var(--space-2);
+    width: auto;
+    right: 150px;
+    align-items: flex-start;
+    transform: none;
+  }
 }

@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Lock } from 'lucide-react'
+import { Brand } from '../ui/Brand'
 import type { Awareness } from 'y-protocols/awareness'
 import { BoardView, type RedrawStats } from '../canvas/BoardView'
 import type { CameraState } from '../canvas/Camera'
@@ -160,14 +161,11 @@ function BoardSession({ secret, links, replacement, onLinkReplaced }: BoardSessi
         menu) never moves the canvas. The Owner menu opens as a panel over the canvas instead.
       */}
       <header className="board-header" data-testid="board-bar">
-        <Link to="/" className="board-header__wordmark">
-          Sketchly
+        <Link to="/" className="board-header__home" aria-label="Sketchly home">
+          <Brand />
         </Link>
         {connection.disconnect === null && connection.refusal === null && (
-          <>
-            <span className="board-header__divider" aria-hidden="true" />
-            <ConnectionBanner status={connection.status} />
-          </>
+          <ConnectionBanner status={connection.status} />
         )}
         <div className="board-header__actions">
           <CopyLinks
@@ -287,21 +285,30 @@ function BoardCanvas({ board, awareness, role, readOnlyReason, notices, identity
 
   return (
     <>
-      {/* The tool bar row has a fixed height whether or not the view has been made yet. */}
-      <div className="board-toolbar">
-        {view && (
-          <Toolbar view={view}>
-            <StylePanel view={view} />
-            <ExportMenu board={board} view={view} />
-          </Toolbar>
-        )}
-      </div>
+      {/*
+        The Board is a card that fills the rest of the page. Everything over it floats: the tool dock at the
+        bottom centre, the style controls just above the dock (only while something is selected), the notices
+        at the top centre and the People card at the bottom right. None of them changes the canvas's size.
+      */}
       <div className="board-canvas-area">
         <canvas
           ref={canvasRef}
           data-testid="board-canvas"
           className="board-canvas"
         />
+        {view && (
+          <div className="board-style">
+            <StylePanel view={view} />
+          </div>
+        )}
+        <div className="board-dock">
+          {view && (
+            <Toolbar view={view}>
+              <span className="tool-bar__divider" aria-hidden="true" />
+              <ExportMenu board={board} view={view} />
+            </Toolbar>
+          )}
+        </div>
         <div className="board-notices">
           {readOnlyReason && (
             <Notice role="status" variant="info" data-testid="read-only-reason">

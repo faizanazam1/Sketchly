@@ -6,53 +6,61 @@ Sketchly works, but its interface is almost unstyled: browser-default buttons an
 
 ## Direction
 
-Calm and natural, like a well-made notebook. The chrome recedes so the drawing stands out. Nothing flashy.
+Modern but quiet, in the way current whiteboard tools look: the Board is the page, and the controls float lightly
+over it. Simple and natural still come first.
 
-- **Do:** one sans-serif type family, warm neutral greys, one accent colour, thin borders, small corner radii, generous but compact spacing, simple line icons, short hover and press transitions.
-- **Don't:** gradients, glass or blur effects, heavy or coloured shadows, glowing focus rings, bouncy or long animations, emoji, decorative illustrations, more than one accent colour.
+- **Do:** one modern type family (Inter), warm neutral greys, one indigo accent, hairline borders, generous corner
+  radii, soft neutral shadows on floating things, simple line icons, short hover and press transitions.
+- **Don't:** gradients on controls, glass or blur effects, coloured or heavy shadows, glowing effects, bouncy or
+  long animations, emoji, decorative illustrations, more than one accent colour.
 
 ## Design tokens
 
-Every colour, size and radius in the app's CSS comes from these custom properties (defined once, in ticket 01). Values may be tuned by ±1 step if contrast or balance needs it; record any change in `docs/design.md`.
+Every colour, size and radius in the app's CSS comes from these custom properties, defined once in
+`frontend/src/styles/tokens.css`. Record any change here and in `docs/design.md`.
 
 | Token | Value | Use |
 | --- | --- | --- |
-| `--font-sans` | `system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif` | All UI text |
+| `--font-sans` | `"Inter Variable", Inter, system-ui, …` (Inter is self-hosted from `@fontsource-variable/inter`) | All UI text |
 | `--font-mono` | `ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace` | Links, queue items |
-| `--text-sm` / `--text-md` / `--text-lg` / `--text-xl` | 12 / 14 / 16 / 24 px | Labels / UI / body / page titles |
-| `--color-bg` | `#f7f6f3` | Page background outside the Board |
-| `--color-surface` | `#ffffff` | Bars, panels, dialogs, the Board |
-| `--color-surface-muted` | `#f1efeb` | Hover, segmented-control track |
-| `--color-border` | `#e3e0da` | 1px borders and dividers |
-| `--color-text` | `#1f1d1a` | Primary text |
-| `--color-text-muted` | `#6b665e` | Secondary text (must pass WCAG AA on surface and bg) |
-| `--color-accent` | `#2f5bd3` | Active tool, primary button, focus ring, selection |
-| `--color-accent-soft` | `#e8eefc` | Active-tool background |
+| `--text-xs` / `--text-sm` / `--text-md` / `--text-lg` / `--text-xl` / `--text-display` | 11 / 12 / 14 / 16 / 24 / 44 px | Section labels / small / UI / body / titles / home title |
+| `--color-bg` | `#f4f3ef` | Page background around the Board card |
+| `--color-surface` | `#ffffff` | The Board card, floating controls, panels, dialogs |
+| `--color-surface-muted` | `#f3f2ee` | Hover, segmented-control track |
+| `--color-border` / `--color-border-strong` | `#e6e3dd` / `#d6d2ca` | Hairline borders / hovered borders |
+| `--color-grid` | `#d3cec5` | The Board's dot grid |
+| `--color-text` / `--color-text-muted` | `#1b1a18` / `#6c675f` | Primary / secondary text (AA on surface and bg) |
+| `--color-accent` / `--color-accent-hover` / `--color-accent-soft` | `#4f46e5` / `#4338ca` / `#eef0ff` | Active tool, primary button, focus, selection |
 | `--color-success` / `--color-warning` / `--color-danger` | `#2f8a4c` / `#a86a00` / `#c2412d` | Status dots, notices, destructive actions |
-| `--radius-sm` / `--radius-md` / `--radius-lg` | 6 / 8 / 12 px | Controls / panels / dialogs |
+| `--radius-sm` / `--radius-md` / `--radius-lg` / `--radius-pill` | 8 / 12 / 16 / 999 px | Controls / cards and notices / the Board card and dialogs / chips |
 | `--space-1` … `--space-6` | 4 / 8 / 12 / 16 / 24 / 32 px | Spacing scale |
-| `--shadow-popover` | `0 1px 2px rgb(31 29 26 / 0.06), 0 6px 16px rgb(31 29 26 / 0.08)` | Popovers, dialogs, floating panels only |
-| `--control-height` | 32 px (40 px under `@media (pointer: coarse)`) | Buttons, inputs, selects |
-| `--duration` | 120 ms (0 ms under `prefers-reduced-motion: reduce`) | Hover, press, open transitions |
+| `--shadow-sm` / `--shadow-md` / `--shadow-popover` | soft neutral shadows (see `tokens.css`) | Resting buttons and cards / small floating cards / the dock, popovers, dialogs |
+| `--focus-ring` | 3 px accent ring at 28% | Focused text fields |
+| `--control-height` | 36 px (40 px under `@media (pointer: coarse)`) | Buttons, inputs, selects |
+| `--duration` | 140 ms (0 ms under `prefers-reduced-motion: reduce`) | Hover, press, open transitions |
 
 ## Layout of the Board page
 
 ```text
-┌──────────────────────────────────────────────────────────────────────┐
-│ Sketchly  ● Connected        [Copy Edit link] [Copy View link] [Owner ▾] │  header (fixed height)
-├──────────────────────────────────────────────────────────────────────┤
-│ [↖][▭][◯][✎][T][▢][→] │ [↶][↷][🗑] │ stroke ●●●● fill ●●● width ▭ │ [Export ▾] │  tool bar (fixed height)
-├──────────────────────────────────────────────────────────────────────┤
-│ notices (in flow, only when present)                                 │
-├──────────────────────────────────────────────────────────────────────┤
-│                                                       ┌ People ┐     │
-│                     Board canvas (fills the rest)     │ ● You  │     │
-│                                                       └────────┘     │
-└──────────────────────────────────────────────────────────────────────┘
+ [■ Sketchly] (● Connected)                         [🔗 Copy Edit link] [👁 Copy View link] [Owner ⌄]   header, 60 px, no bar
+╭──────────────────────────────────────────────────────────────────────────────────────────╮
+│                         ( notices, top centre, when present )                ╭ People ╮ │
+│                                                                              │ ● You  │ │
+│                    Board canvas: a white card with a faint dot grid          ╰────────╯ │
+│                                                                                          │
+│              ╭ STROKE ●●●●●● FILL ●●●●●● WIDTH [1|2|4|8]  ⧉ ⧉ ╮   style pill, only while   │
+│              ╰───────────────────────────────────────────────╯   something is selected    │
+│                    ╭ [↖] □ ○ ✎ T ▢ ↗ │ ↶ ↷ 🗑 │ ⤓ Export ⌄ ╮   tool dock                   │
+╰──────────────────────────────────────────────────────────────────────────────────────────╯
+                                                                   [Owner link toast, bottom right, once]
 ```
 
-- Header and tool bar are in normal flow above the canvas, with fixed heights, so the canvas never moves after the page connects (see the flake fixed in ticket 18 of `sketchly-whiteboard`). Nothing new may float over the canvas, except popovers opened by a click and the existing People panel at the top right.
-- Under 720 px wide, the tool bar scrolls horizontally rather than wrapping, and the header's link buttons show icons only (accessible names unchanged).
+- The header sits on the page background with a fixed height, and the Board card has a fixed inset, so the
+  canvas never moves after the page connects.
+- The dock, the style pill, the notices, the People card and the Owner link toast float over the card. They stay
+  out of its top-left area, where people (and the e2e tests) usually start drawing.
+- Under 720 px the wordmark shows the mark only, the link buttons show icons only, and the dock and style pill
+  scroll sideways.
 
 ## Constraints for every ticket
 
@@ -61,7 +69,7 @@ Every colour, size and radius in the app's CSS comes from these custom propertie
 - Existing e2e assertions are not weakened or removed. If a control moves into a popover, a spec may add one step that opens the popover; nothing else in the spec changes.
 - Exports (PNG and SVG) look exactly as before: no grid, no UI colours.
 - Text and icons meet WCAG AA contrast. Every interactive element has a visible `:focus-visible` ring (2px accent outline, 2px offset). Hit targets are at least 32 px, 40 px on coarse pointers.
-- Icons come from `lucide-react`, pinned to an exact version, 18 px, stroke width 1.75. No other UI library or CSS framework.
+- Icons come from `lucide-react`, pinned to an exact version, 18 px, stroke width 1.75. The only other UI dependency is the self-hosted Inter font (`@fontsource-variable/inter`). No UI library or CSS framework.
 - Styles live in plain CSS files next to their components, using the tokens; inline `style={{…}}` is removed except for values computed at runtime (positions, Participant colours).
 - No dark mode in this work.
 
@@ -69,6 +77,7 @@ Every colour, size and radius in the app's CSS comes from these custom propertie
 
 - The Owner link dialog, shown right after Create Board, stays a non-blocking card (no backdrop or focus trap): a backdrop would stop people drawing before they dismiss it, which changes behaviour. (Ticket 03.)
 - Notices float over the top of the canvas, as before, instead of sitting in flow: in flow they would move the canvas whenever one appears. (Ticket 03.)
+- The modern refresh (ticket 06) replaced the two full-width bars with a borderless header, an inset Board card, a floating tool dock and a contextual style pill; the Owner link card became a toast at the bottom right.
 
 ## Out of scope
 

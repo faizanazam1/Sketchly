@@ -27,7 +27,8 @@ export function ExportMenu({ board, view }: ExportMenuProps) {
   const [scale, setScale] = useState<1 | 2>(1)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [popover, setPopover] = useState<{ top: number; right: number } | null>(null)
+  // Placed from the button when it opens: below it when there is room (the lab), else above it (the dock).
+  const [popover, setPopover] = useState<{ top?: number; bottom?: number; right: number } | null>(null)
   const popoverId = useId()
   const toggleRef = useRef<HTMLButtonElement>(null)
   const popoverRef = useRef<HTMLDivElement>(null)
@@ -70,9 +71,11 @@ export function ExportMenu({ board, view }: ExportMenuProps) {
     }
     const rect = toggleRef.current?.getBoundingClientRect()
     if (!rect) return
-    // Right-aligned under the button. The popover is fixed to the viewport, so the tool bar's scrolling
-    // never clips it.
-    setPopover({ top: rect.bottom + 6, right: Math.max(8, window.innerWidth - rect.right) })
+    // Right-aligned with the button, under it if there is room and above it otherwise. The popover is fixed
+    // to the viewport, so the tool bar's scrolling never clips it.
+    const right = Math.max(8, window.innerWidth - rect.right)
+    const roomBelow = window.innerHeight - rect.bottom
+    setPopover(roomBelow >= 300 ? { top: rect.bottom + 8, right } : { bottom: window.innerHeight - rect.top + 12, right })
   }
 
   const empty = shapeCount === 0
@@ -115,7 +118,7 @@ export function ExportMenu({ board, view }: ExportMenuProps) {
             role="group"
             aria-label="Export options"
             className="export-popover"
-            style={{ top: popover.top, right: popover.right }}
+            style={{ top: popover.top, bottom: popover.bottom, right: popover.right }}
           >
             <label>
               Format{' '}

@@ -247,7 +247,7 @@ export function OwnerMenu({ secret, session, locked, replacement, onLinkReplaced
                 <button type="button" data-autofocus data-testid="delete-cancel" onClick={() => setConfirmingDelete(false)}>
                   Cancel
                 </button>
-                <button type="button" className="button-danger" data-testid="delete-confirm" disabled={busy} onClick={() => void deleteThisBoard()}>
+                <button type="button" className="button-danger button-danger--solid" data-testid="delete-confirm" disabled={busy} onClick={() => void deleteThisBoard()}>
                   Delete Board
                 </button>
               </div>

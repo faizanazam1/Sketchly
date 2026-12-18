@@ -1,8 +1,20 @@
-/* The Export button in the tool bar sits at the right end of the row. */
+/* The Export button closes the tool row: a ghost button with its label, like the icon tools around it. */
 .export-menu {
   flex: none;
-  margin-left: auto;
-  padding-left: var(--space-2);
+}
+
+.export-menu > button {
+  border-color: transparent;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: none;
+  padding: 0 10px;
+}
+
+.export-menu > button:hover:not(:disabled),
+.export-menu > button[aria-expanded='true'] {
+  border-color: transparent;
+  background: var(--color-surface-muted);
 }
 
 /* The popover card. It is fixed to the viewport (placed from the button in ExportMenu.tsx). */
@@ -16,7 +28,7 @@
   max-width: calc(100vw - 16px);
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+  border-radius: 14px;
   background: var(--color-surface);
   box-shadow: var(--shadow-popover);
   color: var(--color-text);

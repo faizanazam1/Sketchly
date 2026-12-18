@@ -47,7 +47,7 @@ export function paintGrid(ctx: CanvasRenderingContext2D, camera: CameraState, ar
 
   ctx.save()
   ctx.setTransform(1, 0, 0, 1, 0, 0)
-  ctx.fillStyle = canvasPalette().border
+  ctx.fillStyle = canvasPalette().grid
   ctx.beginPath()
   for (let ky = firstY; ky <= lastY; ky++) {
     const dy = deviceY(ky)

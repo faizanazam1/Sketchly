@@ -361,6 +361,13 @@
   margin: 0 0 var(--space-1);
 }
 
+/* Lab panels are narrow, so their tools stay at 32 px and every button fits on one row. */
+.participant-panel .tool-button {
+  width: 32px;
+  min-width: 32px;
+  min-height: 32px;
+}
+
 .participant-panel__board {
   padding: 0 var(--space-3);
 }

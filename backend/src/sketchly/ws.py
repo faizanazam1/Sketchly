@@ -53,6 +53,13 @@ async def board_socket(websocket: WebSocket) -> None:
     role = "viewer" if access.link == "view" else "editor"
     owner = access.link == "owner"
     participant = Participant(role=role, owner=owner)
+
+    try:
+        live = await registry.join(access.board_id, participant)
+    except Exception:
+        await _close(websocket, 1011)
+        return
+    # The live copy's flag is the current one: an Owner lock may have changed it since the lookup.
     await websocket.send_text(
         json.dumps(
             {
@@ -60,17 +67,11 @@ async def board_socket(websocket: WebSocket) -> None:
                 "boardId": str(access.board_id),
                 "role": role,
                 "owner": owner,
-                "locked": access.locked,
+                "locked": live.locked,
                 "overLimit": False,
             }
         )
     )
-
-    try:
-        live = await registry.join(access.board_id, participant)
-    except Exception:
-        await _close(websocket, 1011)
-        return
 
     sender = asyncio.create_task(_pump(websocket, participant.outbox))
     try:
@@ -133,6 +134,9 @@ async def _handle_binary(
 
     update = read_message(payload[1:])
     if update == EMPTY_UPDATE:
+        return
+    if live.locked:
+        participant.outbox.put_nowait(json.dumps({"type": "refused", "reason": "locked"}))
         return
     if participant.role != "editor":
         participant.outbox.put_nowait(json.dumps({"type": "refused", "reason": "viewer"}))

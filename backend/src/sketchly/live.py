@@ -15,6 +15,7 @@ pending, which Yjs applies idempotently).
 
 import asyncio
 import contextlib
+import json
 import logging
 import uuid
 from dataclasses import dataclass, field
@@ -54,6 +55,8 @@ class LiveBoard:
     # Log entries written since the last snapshot.
     log_count: int = 0
     loaded: bool = False
+    # The Board's locked flag. Changed under `lock` (see LiveBoards.set_locked).
+    locked: bool = False
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     retire_task: asyncio.Task[None] | None = None
     # Latest awareness entry per client ID: (clock, encoded entry). Presence only; never saved.
@@ -72,6 +75,10 @@ class LiveBoard:
         for participant in self.participants:
             if participant is not sender:
                 participant.outbox.put_nowait(frame)
+
+    def broadcast_all(self, frame: Frame) -> None:
+        for participant in self.participants:
+            participant.outbox.put_nowait(frame)
 
     def record_awareness(self, sender: Participant, update: bytes) -> None:
         """Keep the latest state per client ID so new connections can be told who is here."""
@@ -149,6 +156,21 @@ class LiveBoards:
             except Exception:
                 logger.exception("final flush of a live Board failed")
 
+    async def set_locked(self, board_id: uuid.UUID, locked: bool) -> None:
+        """Store the Board's locked flag, then update the live copy and tell every open tab.
+
+        The live copy is changed under its lock, after the database write. A load that is in
+        progress finishes first, so the flag the copy ends with is always the stored one.
+        """
+        async with self._pool.connection() as conn:
+            await boards_repo.set_locked(conn, board_id, locked)
+        live = self._boards.get(board_id)
+        if live is None:
+            return
+        async with live.lock:
+            live.locked = locked
+            live.broadcast_all(json.dumps({"type": "lock", "locked": locked}))
+
     async def join(self, board_id: uuid.UUID, participant: Participant) -> LiveBoard:
         live = self._boards.get(board_id)
         if live is None:
@@ -207,6 +229,7 @@ class LiveBoards:
                 return
             async with self._pool.connection() as conn:
                 state, updates = await boards_repo.load_document(conn, live.board_id)
+                live.locked = await boards_repo.load_locked(conn, live.board_id)
             if state is not None:
                 live.doc.apply_update(state)
             for _, update in updates:

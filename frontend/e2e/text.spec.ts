@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './fixtures'
+import { createBoard } from './support'
 
 /** Page coordinates of a canvas-relative point (CSS pixels), as a tuple for page.mouse. */
 async function pointOf(page: Page, x: number, y: number): Promise<[number, number]> {
@@ -20,11 +21,8 @@ async function firstNoteFontSize(page: Page): Promise<number | undefined> {
 }
 
 async function openBoardInTwoTabs(page: Page, browser: import('@playwright/test').Browser) {
-  await page.goto('/')
-  await page.getByRole('button', { name: 'Create Board' }).click()
-  const editUrl = await page.getByTestId('edit-link').getAttribute('href')
+  const editUrl = await createBoard(page)
   expect(editUrl).toBeTruthy()
-  await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'connected')
 
   const otherContext = await browser.newContext()
   const other = await otherContext.newPage()

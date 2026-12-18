@@ -1,4 +1,5 @@
 import { expect, test, type Page, type WebSocketRoute } from './fixtures'
+import { createBoard as createBoardOnPage } from './support'
 
 /**
  * Network control without setOffline: Chromium's offline emulation does not cut an open WebSocket,
@@ -54,14 +55,7 @@ async function shapeCount(page: Page): Promise<number | undefined> {
 }
 
 async function createBoard(page: Page): Promise<string> {
-  await page.goto('/')
-  await page.getByRole('button', { name: 'Create Board' }).click()
-  const editLink = page.getByTestId('edit-link')
-  await expect(editLink).toBeVisible()
-  await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'connected')
-  const href = await editLink.getAttribute('href')
-  if (!href) throw new Error('edit link missing')
-  return href
+  return createBoardOnPage(page)
 }
 
 test('edits made offline survive a reload and reach another tab after reconnecting', async ({ page, browser }) => {

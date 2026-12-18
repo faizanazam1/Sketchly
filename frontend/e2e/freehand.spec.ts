@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './fixtures'
+import { createBoard } from './support'
 
 /** Stored points of every freehand Shape on the page's copy of the Board. */
 async function strokes(page: Page): Promise<number[][][] | undefined> {
@@ -10,10 +11,7 @@ async function strokes(page: Page): Promise<number[][][] | undefined> {
 }
 
 test('a freehand stroke drawn in one tab appears in another tab and survives reload', async ({ page, browser }) => {
-  await page.goto('/')
-  await page.getByRole('button', { name: 'Create Board' }).click()
-  const editUrl = await page.getByTestId('edit-link').getAttribute('href')
-  await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'connected')
+  const editUrl = await createBoard(page)
 
   const otherContext = await browser.newContext()
   try {

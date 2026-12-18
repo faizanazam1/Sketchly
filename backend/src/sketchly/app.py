@@ -13,6 +13,7 @@ from sketchly import boards_repo
 from sketchly.config import Settings, load_settings
 from sketchly.db import create_pool
 from sketchly.live import LiveBoards
+from sketchly.owner import router as owner_router
 from sketchly.secrets_util import hash_secret, new_secret
 from sketchly.ws import router as ws_router
 
@@ -46,6 +47,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["*"],
     )
     app.include_router(ws_router)
+    app.include_router(owner_router)
 
     @app.get("/api/health")
     async def health() -> dict[str, str]:

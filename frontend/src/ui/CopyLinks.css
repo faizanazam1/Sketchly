@@ -1,0 +1,9 @@
+/* The copy status, shown after the Copy links buttons. It stays one line so the bar never grows. */
+.copy-status {
+  min-width: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

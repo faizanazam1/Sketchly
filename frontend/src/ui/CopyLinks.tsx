@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { SessionInfo } from '../sync/messages'
 import * as localCopy from '../sync/localCopy'
+import './CopyLinks.css'
 
 interface CopyLinksProps {
   /** The link secret this tab opened the Board with. */
@@ -58,7 +59,7 @@ export function CopyLinks({ secret, session, role, revision = null }: CopyLinksP
           Copy View link
         </button>
       )}
-      <span role="status" data-testid="copy-status">
+      <span role="status" data-testid="copy-status" className="copy-status">
         {status}
       </span>
     </div>

@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { Notice } from './Notice'
+import './MyVersion.css'
 import type { BoardModel } from '../board/BoardModel'
 import { downloadBlob, exportBoard, exportFileName, type ExportFormat } from '../export/exportBoard'
 import { refusalMessage } from '../sync/refusal'
@@ -24,14 +26,18 @@ export function MyVersionDownloads({ board }: MyVersionDownloadsProps) {
   }
 
   return (
-    <div role="group" aria-label="My version" className="board-notice" data-testid="my-version">
+    <div role="group" aria-label="My version" className="my-version" data-testid="my-version">
       <button type="button" data-testid="download-my-version-png" onClick={() => void download('png')}>
         Download my version (PNG)
-      </button>{' '}
+      </button>
       <button type="button" data-testid="download-my-version-svg" onClick={() => void download('svg')}>
         Download my version (SVG)
       </button>
-      {error && <span data-testid="my-version-error"> {error}</span>}
+      {error && (
+        <span className="my-version__error" data-testid="my-version-error">
+          {error}
+        </span>
+      )}
     </div>
   )
 }
@@ -48,12 +54,20 @@ interface RefusedNoticeProps {
  */
 export function RefusedNotice({ reason, board, onDiscard }: RefusedNoticeProps) {
   return (
-    <div role="alert" data-testid="refused-notice" className="board-notice">
-      <p className="refused-notice__message">{refusalMessage(reason)}</p>
-      <MyVersionDownloads board={board} />
-      <button type="button" data-testid="discard-my-changes" onClick={onDiscard}>
-        Discard my changes
-      </button>
-    </div>
+    <Notice
+      variant="danger"
+      role="alert"
+      data-testid="refused-notice"
+      actions={
+        <>
+          <MyVersionDownloads board={board} />
+          <button type="button" data-testid="discard-my-changes" onClick={onDiscard}>
+            Discard my changes
+          </button>
+        </>
+      }
+    >
+      {refusalMessage(reason)}
+    </Notice>
   )
 }

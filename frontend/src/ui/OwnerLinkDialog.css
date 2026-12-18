@@ -1,0 +1,53 @@
+/*
+ * The Owner link card: shown once after a Board is created. It floats at the top of the page in the modal
+ * card style, without a backdrop, so the Board underneath stays usable while it is open.
+ */
+.owner-link-dialog {
+  position: fixed;
+  top: var(--space-4);
+  left: 50%;
+  z-index: 20;
+  transform: translateX(-50%);
+  width: min(440px, calc(100vw - 2 * var(--space-4)));
+  max-height: calc(100vh - 2 * var(--space-4));
+  overflow-y: auto;
+  padding: var(--space-5);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-popover);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  line-height: 1.45;
+}
+
+.owner-link-dialog h2 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-lg);
+}
+
+.owner-link-dialog p {
+  margin: 0 0 var(--space-3);
+  color: var(--color-text-muted);
+}
+
+.owner-link-dialog__value {
+  width: 100%;
+  margin: 0;
+  text-overflow: ellipsis;
+}
+
+.owner-link-dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.owner-link-dialog__status {
+  margin-right: auto;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}

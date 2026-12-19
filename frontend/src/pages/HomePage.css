@@ -96,6 +96,14 @@
   color: var(--color-text-muted);
 }
 
+/* The theme switch, out of the way in the top right corner. */
+.home__theme {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-4);
+  z-index: 1;
+}
+
 @media (max-width: 719px) {
   .home__hero {
     gap: var(--space-4);

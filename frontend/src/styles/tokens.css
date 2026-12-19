@@ -52,6 +52,41 @@
 
   --control-height: 36px;
   --duration: 140ms;
+
+  /*
+   * The canvas always paints in the light theme's colours. In dark mode it is shown through this filter
+   * (theme.ts mirrors it for exports), so stored Shape colours never change.
+   */
+  --canvas-accent: #0e7490;
+  --canvas-grid: #d3cec5;
+  --canvas-surface: #ffffff;
+  --canvas-filter: none;
+}
+
+/* Dark theme: warm near-blacks, so it reads as the same app at night rather than a different one. */
+:root[data-theme='dark'] {
+  --color-bg: #121416;
+  --color-surface: #1c1f22;
+  --color-surface-muted: #25292d;
+  --color-border: #30353a;
+  --color-border-strong: #41474d;
+  --color-grid: #3a3f44;
+  --color-text: #ecebe8;
+  --color-text-muted: #a3a09a;
+  --color-accent: #3cb4c8;
+  --color-accent-hover: #63c6d6;
+  --color-accent-soft: #163238;
+  --gradient-accent: linear-gradient(135deg, #0e7f74 0%, #2563eb 100%);
+  --gradient-accent-hover: linear-gradient(135deg, #12928a 0%, #3b74f0 100%);
+  --color-success: #4fb46e;
+  --color-warning: #e0a030;
+  --color-danger: #e5664f;
+
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-md: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 12px -2px rgb(0 0 0 / 0.4);
+  --shadow-popover: 0 2px 4px rgb(0 0 0 / 0.3), 0 12px 32px -6px rgb(0 0 0 / 0.55);
+
+  --canvas-filter: invert(93%) hue-rotate(180deg);
 }
 
 @media (pointer: coarse) {

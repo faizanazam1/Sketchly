@@ -38,6 +38,7 @@ export class TextEditor {
   ) {
     this.textarea = document.createElement('textarea')
     this.textarea.dataset.testid = 'text-editor'
+    this.textarea.className = 'board-text-editor'
     this.textarea.setAttribute('aria-label', 'Text')
     this.textarea.spellcheck = false
     this.textarea.value = this.shape()?.text ?? ''

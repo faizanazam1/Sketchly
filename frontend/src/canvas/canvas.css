@@ -1,4 +1,13 @@
-/* The Board surface is white (--color-surface). The renderer clears to transparent, so this shows through. */
-.board-canvas {
-  background: var(--color-surface);
+/*
+ * The Board surface. The canvas always paints in light-theme colours; in dark mode it, the text box over
+ * it and the colour swatches are shown through --canvas-filter, so what you pick is what you see.
+ */
+.board-canvas,
+.participant-panel__canvas {
+  background: var(--canvas-surface);
+  filter: var(--canvas-filter);
+}
+
+.board-text-editor {
+  filter: var(--canvas-filter);
 }

@@ -122,3 +122,21 @@ progress line. The message moves from "Connecting…" to "Waking up the server�
 up…" after 45 s. The progress line is an estimate from elapsed time and never completes on its own. The home page
 shows the screen only if the server has not answered within 350 ms, so a warm server opens the page with no flash.
 Reduced motion shows the doodle finished and still. There is no backend status indicator once the server is up.
+
+## Dark mode
+
+A sun/moon/monitor button (`ui/ThemeToggle.tsx`) in the Board header and the home page's corner cycles the theme:
+same as system, light, dark. The choice is per browser (`localStorage` key `sketchly.theme`; "system" stores
+nothing) and never part of a Board, so each Participant sees a Board in their own theme. `index.html` sets
+`data-theme` on the document before first paint, so a dark page never flashes light; `theme.ts` keeps it up to date
+and follows the system while the choice is "system".
+
+- **Interface:** `:root[data-theme='dark']` in `styles/tokens.css` overrides the colour and shadow tokens: warm
+  near-blacks, a lighter teal accent, the same gradient.
+- **Board:** the canvas always paints light-theme colours (the `--canvas-*` tokens) and, in dark mode, is shown
+  through `--canvas-filter: invert(93%) hue-rotate(180deg)`. Stored Shape colours never change. The text box over a
+  Shape and the colour swatches use the same filter, so a swatch shows its colour as the Board shows it. Remote
+  cursors are on the canvas and go through it too.
+- **Export:** the Export menu has a Theme choice, starting at the theme on screen. Dark maps every Shape colour
+  through `toDarkColor` (the same filter, in sRGB, as browsers apply it) on a `#121212` background, so a dark export
+  matches the screen (checked in `e2e/theme.spec.ts` to within 4 levels a channel). Light exports the stored colours.

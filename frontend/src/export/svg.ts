@@ -15,6 +15,8 @@ export type TextMeasure = (line: string, fontSize: number) => number
 export interface SvgOptions {
   /** White background behind everything, or transparent. */
   readonly background: boolean
+  /** The background's colour. Default white. */
+  readonly backgroundColor?: string
   readonly measureText?: TextMeasure
 }
 
@@ -33,7 +35,7 @@ export function boardToSvg(shapes: readonly Shape[], options: SvgOptions): strin
   const measure = options.measureText ?? approximateMeasure
   const body: string[] = []
   if (shapes.some((shape) => shape.kind === 'sticky')) body.push(stickyShadowFilter())
-  if (options.background) body.push(backgroundRect(area))
+  if (options.background) body.push(backgroundRect(area, options.backgroundColor ?? '#ffffff'))
   for (const shape of shapes) {
     const markup = shapeToSvg(shape, measure)
     if (markup) body.push(markup)
@@ -61,8 +63,8 @@ function stickyShadowFilter(): string {
   return `<defs><filter id="${STICKY_SHADOW_ID}" x="-10%" y="-10%" width="120%" height="130%">${shadows}</filter></defs>`
 }
 
-function backgroundRect(area: ExportArea): string {
-  return `<rect x="${area.x}" y="${area.y}" width="${area.width}" height="${area.height}" fill="#ffffff"/>`
+function backgroundRect(area: ExportArea, color: string): string {
+  return `<rect x="${area.x}" y="${area.y}" width="${area.width}" height="${area.height}" fill="${color}"/>`
 }
 
 function shapeToSvg(shape: Shape, measure: TextMeasure): string {

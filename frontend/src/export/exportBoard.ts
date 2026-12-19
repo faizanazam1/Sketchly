@@ -1,4 +1,6 @@
 import type { BoardModel } from '../board/BoardModel'
+import type { Shape } from '../board/types'
+import { type Theme, toDarkColor } from '../theme'
 import { exportArea, shapesToExport } from './bounds'
 import { renderPng } from './png'
 import { boardFont } from '../canvas/textLayout'
@@ -14,6 +16,11 @@ export interface ExportOptions {
   readonly background: boolean
   /** PNG only: 1x or 2x the Board's units. Ignored for SVG. */
   readonly scale: 1 | 2
+  /**
+   * The colours of the file. `dark` gives every colour as the dark theme shows it on screen (the same
+   * filter), on a near-black background. Default light: the stored colours.
+   */
+  readonly theme?: Theme
 }
 
 /** The read-only part of a Board that export needs. Any Board copy satisfies it. */
@@ -25,13 +32,16 @@ export type ExportSource = Pick<BoardModel, 'getShapes'>
  * there is nothing to export.
  */
 export async function exportBoard(board: ExportSource, options: ExportOptions): Promise<Blob> {
-  const shapes = shapesToExport(board.getShapes(), options.shapeIds)
-  if (shapes.length === 0) throw new Error('Nothing to export')
+  const chosen = shapesToExport(board.getShapes(), options.shapeIds)
+  if (chosen.length === 0) throw new Error('Nothing to export')
+  const dark = options.theme === 'dark'
+  const shapes = dark ? chosen.map(darkShape) : chosen
+  const backgroundColor = dark ? toDarkColor('#ffffff') : '#ffffff'
   if (options.format === 'svg') {
-    const svg = boardToSvg(shapes, { background: options.background, measureText: canvasTextMeasure() })
+    const svg = boardToSvg(shapes, { background: options.background, backgroundColor, measureText: canvasTextMeasure() })
     return new Blob([svg], { type: 'image/svg+xml' })
   }
-  return renderPng(shapes, exportArea(shapes), options)
+  return renderPng(shapes, exportArea(shapes), { ...options, backgroundColor })
 }
 
 /** The file name for an export: the scope (selection or Board) and the format's extension. */
@@ -61,4 +71,10 @@ function canvasTextMeasure(): TextMeasure | undefined {
     ctx.font = boardFont(fontSize)
     return ctx.measureText(line).width
   }
+}
+
+/** A Shape with its colours as the dark theme shows them. Geometry and text are unchanged. */
+export function darkShape(shape: Shape): Shape {
+  const themed = { ...shape, strokeColor: toDarkColor(shape.strokeColor), fillColor: toDarkColor(shape.fillColor) }
+  return themed.kind === 'sticky' ? { ...themed, stickyColor: toDarkColor(themed.stickyColor) } : themed
 }

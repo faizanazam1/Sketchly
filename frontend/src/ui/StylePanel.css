@@ -120,3 +120,8 @@
   color: var(--color-text);
   font-weight: 600;
 }
+
+/* In dark mode the swatches go through the canvas filter, so each shows the colour as the Board shows it. */
+.swatch:not(.swatch--none, .swatch--more) {
+  filter: var(--canvas-filter);
+}

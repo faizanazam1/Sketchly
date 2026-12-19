@@ -96,7 +96,7 @@
 }
 
 .doodle__stroke--2 {
-  stroke: #2563eb;
+  stroke: var(--doodle-blue, #2563eb);
   animation-name: doodle-draw-2;
 }
 
@@ -115,6 +115,10 @@
   stroke: var(--color-border-strong);
   stroke-width: 2.5;
   animation-name: doodle-draw-5;
+}
+
+:root[data-theme='dark'] .doodle {
+  --doodle-blue: #5b8cf5;
 }
 
 @keyframes doodle-draw {

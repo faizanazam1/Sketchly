@@ -1,7 +1,8 @@
 /**
  * The colours the canvas paints for its own UI (grid, selection, handles, marquee). They come from
- * the design tokens, read once from the CSS custom properties. The fallbacks equal the token values,
- * so the lab, the tests and environments without the stylesheet paint the same colours.
+ * the `--canvas-*` design tokens, read once from the CSS custom properties. These are the light theme's
+ * colours in both themes: in dark mode the whole canvas is shown through `--canvas-filter`. The fallbacks
+ * equal the token values, so the lab, the tests and environments without the stylesheet paint the same.
  */
 export interface CanvasPalette {
   readonly accent: string
@@ -30,8 +31,8 @@ function readPalette(): CanvasPalette {
   const style = getComputedStyle(document.documentElement)
   const read = (name: string, fallback: string): string => style.getPropertyValue(name).trim() || fallback
   return {
-    accent: read('--color-accent', FALLBACK_PALETTE.accent),
-    grid: read('--color-grid', FALLBACK_PALETTE.grid),
-    surface: read('--color-surface', FALLBACK_PALETTE.surface),
+    accent: read('--canvas-accent', FALLBACK_PALETTE.accent),
+    grid: read('--canvas-grid', FALLBACK_PALETTE.grid),
+    surface: read('--canvas-surface', FALLBACK_PALETTE.surface),
   }
 }

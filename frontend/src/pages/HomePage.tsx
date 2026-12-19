@@ -7,6 +7,7 @@ import { Notice } from '../ui/Notice'
 import { Plus } from 'lucide-react'
 import { Brand } from '../ui/Brand'
 import { ServerLoading } from '../ui/ServerLoading'
+import { ThemeToggle } from '../ui/ThemeToggle'
 import './HomePage.css'
 
 /** A server that answers within this shows the page straight away, with no loading screen in between. */
@@ -71,6 +72,7 @@ export default function HomePage() {
 
   return (
     <main className="home">
+      <ThemeToggle className="home__theme" />
       <div className="home__hero">
         <h1 className="home__title">
           <Brand size="large" />

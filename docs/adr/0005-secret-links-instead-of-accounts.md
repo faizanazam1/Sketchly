@@ -1,3 +1,0 @@
-# Secret links instead of accounts
-
-There are no user accounts. Every Board has three independent random secrets: an Edit link, a View link and an Owner link, and holding a link *is* the permission. The Owner link is kept in the creating browser and shown once to bookmark. It gates deleting, locking, replacing links and setting link expiry. Accounts would add sign-up, sessions, password reset and personal-data handling to a hobby project whose point is sync, not identity. The cost: losing the Owner link means losing owner rights for good, and anyone a link is forwarded to gets its full power until the Owner replaces it or it expires.

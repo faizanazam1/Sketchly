@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import './Modal.css'
 
 /** The open modals, innermost last. Only the innermost one traps focus and answers Escape. */
@@ -71,7 +72,9 @@ export function Modal({ titleId, testId, onClose, children }: ModalProps) {
     }
   }, [id])
 
-  return (
+  // Portalled to the body: a parent with a transform or filter (the toolbar has one) would
+  // otherwise become the fixed backdrop's containing block and squeeze the dialog into itself.
+  return createPortal(
     <div className="modal-backdrop">
       <div
         ref={cardRef}
@@ -84,7 +87,8 @@ export function Modal({ titleId, testId, onClose, children }: ModalProps) {
       >
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 

@@ -1,3 +1,0 @@
-# The Python server holds a live copy of each open Board
-
-The FastAPI server loads an open Board's CRDT state (pycrdt) from Neon into memory, merges each incoming change, saves it, and drops the copy when the last Participant leaves. The obvious alternatives were a dumb relay that stores opaque update bytes, or the standard Node y-websocket server. We chose this because it lets the server catch reconnecting browsers up on only what they're missing, compact storage itself, and refuse changes from Viewers. It also makes the Yjs ↔ pycrdt interop the deliberate centre of the project, not an accident. The cost is that we depend on pycrdt staying wire-compatible with Yjs, which pinned versions and a cross-language convergence test guard.

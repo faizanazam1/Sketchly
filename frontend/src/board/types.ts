@@ -26,6 +26,11 @@ export interface ShapeCommon extends Box, Style {
   readonly id: string
   /** Fractional-index key for stacking order; equal keys are ordered by id. */
   readonly order: string
+  /**
+   * The browser ID of whoever drew the Shape (see `presence/identity.ts`). Missing on Shapes drawn
+   * before authors were recorded, and on Shapes from a Board model with no author set.
+   */
+  readonly createdBy?: string
 }
 
 /**

@@ -1,4 +1,0 @@
-# Shell scripts run inside Linux containers and as git hooks, where CRLF line endings break them
-# (`set: Illegal option -`). Keep them LF in every checkout, whatever core.autocrlf says.
-*.sh text eol=lf
-.githooks/* text eol=lf

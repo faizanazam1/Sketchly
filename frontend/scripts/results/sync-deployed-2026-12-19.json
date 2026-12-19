@@ -1,0 +1,14 @@
+{
+  "measuredAt": "2026-12-19T08:59:32.891Z",
+  "commit": "a628fce",
+  "target": "deployed",
+  "baseUrl": "https://sketchly-backend-dbuv.onrender.com",
+  "commits": 500,
+  "pacingMs": 10,
+  "definition": "time from A making a Commit (createShape) to B Board model listing the Shape; same process, one clock",
+  "observed": 500,
+  "unobserved": 0,
+  "medianMs": 63.8,
+  "p95Ms": 65.1,
+  "maxMs": 67.4
+}

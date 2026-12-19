@@ -17,6 +17,8 @@ COPY pyproject.toml uv.lock .python-version ./
 RUN uv sync --locked --no-dev --no-install-project
 
 COPY . .
+# Windows checkouts with core.autocrlf=true store the entrypoint with CRLF endings, which sh rejects.
+RUN sed -i 's/\r$//' docker-entrypoint.sh
 RUN uv sync --locked --no-dev
 
 EXPOSE 8000

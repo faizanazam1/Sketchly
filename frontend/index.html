@@ -6,6 +6,15 @@
     <meta name="theme-color" content="#0e7490" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Sketchly</title>
+    <script>
+      // Set the theme before first paint, so a dark page never flashes light. theme.ts keeps it up to date.
+      try {
+        var stored = localStorage.getItem('sketchly.theme')
+        var dark = stored === 'dark' || (stored !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+        document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
+      } catch (error) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

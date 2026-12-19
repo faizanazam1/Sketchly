@@ -94,5 +94,49 @@ mirrors it for SVG.
   `STICKY_SHADOW_REACH` units past the card, and the painted bounds include it.
 - Freehand strokes are drawn by perfect-freehand with a sine pressure ease and round caps. The outline is drawn
   as smooth quadratic curves (`outlinePathData`) instead of straight segments.
+- Diamond, triangle, hexagon, star, cloud and heart are unit-square outlines in `board/geoShapes.ts`, scaled to
+  the Shape's box and drawn with round joins. The same outline drives painting, SVG export, hit testing and where
+  a bound arrow leaves the Shape.
+- Arrowheads follow the arrow's `arrowheads`: none, one at the end, or one at each end.
+- While a Shape is being drawn, its draft is painted exactly as it will be committed, in the chosen style, with no
+  placeholder box. The freehand draft always reaches the pointer: perfect-freehand runs with `last: true`, so its
+  streamlining does not trail behind mid-stroke.
 - Board text uses `BOARD_FONT_FAMILY` (`canvas/textLayout.ts`), the interface font. The canvas repaints once the
   font has loaded.
+
+## Style panel and colours
+
+The style panel sits above the tool dock while Shapes are selected, and also while a drawing tool is active; then
+it sets the style of the next Shapes. Each palette shows a quick row (the original six colours, so stored Boards and
+tests keep their values) and a "More colours" swatch. That swatch opens a popover with the full palette (12 stroke,
+12 fill plus none, 8 sticky colours), a hex field and the system colour picker. The system picker commits once, when
+it closes. A custom colour not in the quick row is shown on the "More colours" swatch, pressed. Fill is hidden for
+kinds that have none (text, sticky, freehand, arrow); arrows add an Arrowheads choice.
+
+## Waiting for the server
+
+The free backend sleeps when idle and takes about half a minute to wake. While it does, the home page and a Board
+with no local copy show a full-page loading screen (`ui/ServerLoading.tsx`) instead of a status chip: the large
+mark, a rectangle, arrow and ellipse that draw themselves in a slow loop on the dot grid, a message and an eased
+progress line. The message moves from "Connecting…" to "Waking up the server…" after 2.5 s and to "Still waking
+up…" after 45 s. The progress line is an estimate from elapsed time and never completes on its own. The home page
+shows the screen only if the server has not answered within 350 ms, so a warm server opens the page with no flash.
+Reduced motion shows the doodle finished and still. There is no backend status indicator once the server is up.
+
+## Dark mode
+
+A sun/moon/monitor button (`ui/ThemeToggle.tsx`) in the Board header and the home page's corner cycles the theme:
+same as system, light, dark. The choice is per browser (`localStorage` key `sketchly.theme`; "system" stores
+nothing) and never part of a Board, so each Participant sees a Board in their own theme. `index.html` sets
+`data-theme` on the document before first paint, so a dark page never flashes light; `theme.ts` keeps it up to date
+and follows the system while the choice is "system".
+
+- **Interface:** `:root[data-theme='dark']` in `styles/tokens.css` overrides the colour and shadow tokens: warm
+  near-blacks, a lighter teal accent, the same gradient.
+- **Board:** the canvas always paints light-theme colours (the `--canvas-*` tokens) and, in dark mode, is shown
+  through `--canvas-filter: invert(93%) hue-rotate(180deg)`. Stored Shape colours never change. The text box over a
+  Shape and the colour swatches use the same filter, so a swatch shows its colour as the Board shows it. Remote
+  cursors are on the canvas and go through it too.
+- **Export:** the Export menu has a Theme choice, starting at the theme on screen. Dark maps every Shape colour
+  through `toDarkColor` (the same filter, in sRGB, as browsers apply it) on a `#121212` background, so a dark export
+  matches the screen (checked in `e2e/theme.spec.ts` to within 4 levels a channel). Light exports the stored colours.

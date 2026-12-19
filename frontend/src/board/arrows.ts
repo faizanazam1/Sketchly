@@ -9,7 +9,8 @@
  * - A bound end whose target does not exist (deleted, never arrived, or not a Shape that can be
  *   bound) is drawn at its stored last position and reported as unattached.
  */
-import type { Box, Point, Shape, ShapeCommon, ArrowEnd } from './types'
+import { geoExit, isPathGeoKind } from './geoShapes'
+import type { ArrowEnd, ArrowStyle, Box, Point, Shape, ShapeCommon } from './types'
 
 /** An arrow end as stored in the Board: one Yjs key holding one of these plain values. */
 export type StoredArrowEnd =
@@ -26,7 +27,7 @@ export type StoredArrowEnd =
     }
 
 /** An arrow as stored: common Shape properties plus the two stored ends. */
-export interface StoredArrow extends ShapeCommon {
+export interface StoredArrow extends ShapeCommon, ArrowStyle {
   readonly kind: 'arrow'
   readonly start: StoredArrowEnd
   readonly end: StoredArrowEnd
@@ -57,7 +58,12 @@ export function isDangling(end: StoredArrowEnd, targetOf: TargetOf): boolean {
  * `toward`. If `toward` is inside too, the result is `toward`; if `from` is not inside, it is `from`.
  */
 export function exitPoint(shape: Shape, from: Point, toward: Point): Point {
-  const t = shape.kind === 'ellipse' ? ellipseExit(shape, from, toward) : boxExit(shape, from, toward)
+  const t =
+    shape.kind === 'ellipse'
+      ? ellipseExit(shape, from, toward)
+      : isPathGeoKind(shape.kind)
+        ? geoExit(shape.kind, shape, from, toward)
+        : boxExit(shape, from, toward)
   return { x: from.x + (toward.x - from.x) * t, y: from.y + (toward.y - from.y) * t }
 }
 

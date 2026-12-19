@@ -14,7 +14,7 @@ const MAX_AREA_PX = 268_435_456
 export async function renderPng(
   shapes: readonly Shape[],
   area: ExportArea,
-  options: { readonly background: boolean; readonly scale: 1 | 2 },
+  options: { readonly background: boolean; readonly backgroundColor?: string; readonly scale: 1 | 2 },
 ): Promise<Blob> {
   const width = area.width * options.scale
   const height = area.height * options.scale
@@ -40,10 +40,16 @@ export function paintExport(
   ctx: CanvasRenderingContext2D,
   shapes: readonly Shape[],
   area: ExportArea,
-  options: { readonly background: boolean; readonly scale: 1 | 2; readonly width: number; readonly height: number },
+  options: {
+    readonly background: boolean
+    readonly backgroundColor?: string
+    readonly scale: 1 | 2
+    readonly width: number
+    readonly height: number
+  },
 ): void {
   if (options.background) {
-    ctx.fillStyle = '#ffffff'
+    ctx.fillStyle = options.backgroundColor ?? '#ffffff'
     ctx.fillRect(0, 0, options.width, options.height)
   }
   ctx.setTransform(options.scale, 0, 0, options.scale, -area.x * options.scale, -area.y * options.scale)

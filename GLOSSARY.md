@@ -41,8 +41,17 @@ A Participant who opened the Board through its View link.
 ## Drawing
 
 **Shape**:
-Anything drawn on a Board: rectangle, ellipse, arrow, freehand stroke, text or sticky note.
+Anything drawn on a Board: a geo shape, arrow, freehand stroke, text or sticky note.
 _Avoid_: element, object, item, node
+
+**Geo shape**:
+A Shape drawn by dragging out a box and filled to it: rectangle, ellipse, diamond, triangle, hexagon, star, cloud
+or heart. All take a stroke colour, fill colour and stroke width.
+_Avoid_: primitive, figure
+
+**Arrowheads**:
+Which ends of an arrow carry a head: `end` (the default), `both` or `none`. An arrow with no heads is what the
+line tool draws; it is still an arrow and can be bound like one.
 
 **Bound arrow**:
 An arrow with one or both ends attached to another Shape, so the arrow follows that Shape when it moves or resizes.

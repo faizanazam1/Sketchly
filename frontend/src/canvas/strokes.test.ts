@@ -20,7 +20,6 @@ describe('strokeOutline', () => {
     const outline = strokeOutline(
       horizontal((x) => (x < 100 ? 0.1 : 0.9)),
       2,
-      true,
     )
 
     expect(outline.length).toBeGreaterThan(0)
@@ -31,6 +30,6 @@ describe('strokeOutline', () => {
   })
 
   it('returns no outline for no points', () => {
-    expect(strokeOutline([], 2, true)).toEqual([])
+    expect(strokeOutline([], 2)).toEqual([])
   })
 })

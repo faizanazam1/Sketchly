@@ -22,6 +22,7 @@ import { disconnectMessage } from '../sync/disconnect'
 import { useBoardConnection } from '../sync/useBoardConnection'
 import { MyVersionDownloads, RefusedNotice } from '../ui/MyVersion'
 import { Notice } from '../ui/Notice'
+import { ThemeToggle } from '../ui/ThemeToggle'
 import BoardFullScreen from './BoardFullScreen'
 import './boardChrome.css'
 import NotFoundPage from './NotFoundPage'
@@ -182,6 +183,7 @@ function BoardSession({ secret, links, replacement, onLinkReplaced }: BoardSessi
             onLinkReplaced={onLinkReplaced}
             onDeleted={() => setDeleted(true)}
           />
+          <ThemeToggle />
         </div>
       </header>
       {ownerLink !== null && <OwnerLinkDialog link={ownerLink} onDismiss={() => setOwnerLink(null)} />}

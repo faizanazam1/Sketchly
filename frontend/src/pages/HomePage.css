@@ -96,45 +96,12 @@
   color: var(--color-text-muted);
 }
 
-/* The backend status: a small chip pinned to the bottom of the page. */
-.home__status {
+/* The theme switch, out of the way in the top right corner. */
+.home__theme {
   position: absolute;
-  bottom: var(--space-5);
-  left: 50%;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 4px 12px 4px 10px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-pill);
-  background: var(--color-surface);
-  transform: translateX(-50%);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  color: var(--color-text-muted);
-  white-space: nowrap;
-}
-
-.home__dot {
-  width: 7px;
-  height: 7px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--color-text-muted);
-}
-
-.home__dot--ok {
-  background: var(--color-success);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-success) 18%, transparent);
-}
-
-.home__dot--unreachable {
-  background: var(--color-danger);
-}
-
-.home__dot--checking {
-  background: var(--color-warning);
+  top: var(--space-4);
+  right: var(--space-4);
+  z-index: 1;
 }
 
 @media (max-width: 719px) {

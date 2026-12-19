@@ -1,6 +1,7 @@
-import { arrowTool } from './arrowTool'
+import { arrowTool, lineTool } from './arrowTool'
 import { ellipseTool } from './ellipseTool'
 import { freehandTool } from './freehandTool'
+import { cloudTool, diamondTool, heartTool, hexagonTool, starTool, triangleTool } from './geoTools'
 import { rectangleTool } from './rectangleTool'
 import { selectTool } from './selectTool'
 import { stickyTool } from './stickyTool'
@@ -9,9 +10,25 @@ import type { ToolDefinition } from './types'
 
 /**
  * Every tool, in toolbar order. A new tool is added by writing its module and listing it here:
- * the toolbar, keyboard shortcuts and the active-tool logic all read this list.
+ * the toolbar, keyboard shortcuts and the active-tool logic all read this list. Tools listed in
+ * `MORE_SHAPE_TOOLS` (`geoTools.ts`) appear in the toolbar's "More shapes" menu instead of as buttons.
  */
-export const TOOLS = [selectTool, rectangleTool, ellipseTool, freehandTool, textTool, stickyTool, arrowTool] as const satisfies readonly ToolDefinition[]
+export const TOOLS = [
+  selectTool,
+  rectangleTool,
+  ellipseTool,
+  diamondTool,
+  triangleTool,
+  hexagonTool,
+  starTool,
+  cloudTool,
+  heartTool,
+  freehandTool,
+  textTool,
+  stickyTool,
+  arrowTool,
+  lineTool,
+] as const satisfies readonly ToolDefinition[]
 
 export type ToolId = (typeof TOOLS)[number]['id']
 

@@ -1,55 +1,87 @@
 import { type CSSProperties, useSyncExternalStore } from 'react'
-import { BringToFront, SendToBack } from 'lucide-react'
+import { ArrowLeftRight, ArrowRight, BringToFront, Minus, SendToBack } from 'lucide-react'
 import type { BoardView } from '../canvas/BoardView'
-import type { ShapeProps } from '../board/types'
+import { type Arrowheads, type ShapeKind, type ShapeProps } from '../board/types'
+import { ColorPopover, type NamedColor } from './ColorPopover'
 import './StylePanel.css'
 
-/** Fixed palettes. Each entry is a label (also used in test IDs) and the stored value. */
-export const STROKE_COLORS = [
+/**
+ * Palettes. Each entry is a label (also used in test IDs) and the stored value. The first six of each
+ * full palette are the quick row on the panel; the rest are behind its "More colours" swatch, which also
+ * takes any custom colour.
+ */
+export const STROKE_PALETTE = [
   { name: 'black', value: '#1e1e1e' },
   { name: 'red', value: '#e03131' },
   { name: 'green', value: '#2f9e44' },
   { name: 'blue', value: '#1971c2' },
   { name: 'orange', value: '#f08c00' },
   { name: 'violet', value: '#6741d9' },
+  { name: 'grey', value: '#868e96' },
+  { name: 'pink', value: '#c2255c' },
+  { name: 'yellow', value: '#fab005' },
+  { name: 'teal', value: '#0c8599' },
+  { name: 'indigo', value: '#3b5bdb' },
+  { name: 'brown', value: '#846358' },
 ] as const
 
-export const FILL_COLORS = [
+export const FILL_PALETTE = [
   { name: 'none', value: 'transparent' },
   { name: 'yellow', value: '#ffec99' },
   { name: 'green', value: '#b2f2bb' },
   { name: 'blue', value: '#a5d8ff' },
   { name: 'red', value: '#ffc9c9' },
   { name: 'grey', value: '#dee2e6' },
+  { name: 'orange', value: '#ffd8a8' },
+  { name: 'pink', value: '#fcc2d7' },
+  { name: 'violet', value: '#d0bfff' },
+  { name: 'indigo', value: '#bac8ff' },
+  { name: 'teal', value: '#96f2d7' },
+  { name: 'lime', value: '#d8f5a2' },
+  { name: 'white', value: '#ffffff' },
 ] as const
+
+export const STICKY_PALETTE = [
+  { name: 'yellow', value: '#ffec99' },
+  { name: 'green', value: '#b2f2bb' },
+  { name: 'blue', value: '#a5d8ff' },
+  { name: 'pink', value: '#fcc2d7' },
+  { name: 'grey', value: '#dee2e6' },
+  { name: 'orange', value: '#ffd8a8' },
+  { name: 'violet', value: '#d0bfff' },
+  { name: 'teal', value: '#96f2d7' },
+] as const
+
+export const STROKE_COLORS = STROKE_PALETTE.slice(0, 6)
+export const FILL_COLORS = FILL_PALETTE.slice(0, 6)
+export const STICKY_COLORS = STICKY_PALETTE.slice(0, 5)
 
 export const STROKE_WIDTHS = [1, 2, 4, 8] as const
 
 /** Font sizes for text and sticky notes, in Board units. */
 export const FONT_SIZES = [14, 20, 28, 40] as const
 
-export const STICKY_COLORS = [
-  { name: 'yellow', value: '#ffec99' },
-  { name: 'green', value: '#b2f2bb' },
-  { name: 'blue', value: '#a5d8ff' },
-  { name: 'pink', value: '#fcc2d7' },
-  { name: 'grey', value: '#dee2e6' },
-] as const
+const ARROWHEAD_LABELS: Record<Arrowheads, string> = { none: 'No heads', end: 'One head', both: 'Both heads' }
 
 interface StylePanelProps {
   readonly view: BoardView
 }
 
 /**
- * Style and stacking controls for the selected Shapes, shown over the Board only while something is
- * selected. Each change is one Commit. The chosen style also becomes the style of new Shapes.
+ * Style and stacking controls, shown over the Board while something is selected or while a drawing tool
+ * is active. With a selection each change is one Commit; either way the chosen style also becomes the
+ * style of new Shapes.
  */
 export function StylePanel({ view }: StylePanelProps) {
   const state = useSyncExternalStore(view.subscribe, view.getState)
   const current = state.selectedStyle
   const pick = (props: ShapeProps) => view.applyStyle(props)
-  if (!current) return null
-  const textual = state.selectedKind === 'text' || state.selectedKind === 'sticky'
+  if (!current || state.styleTarget === null) return null
+  const kind = state.selectedKind
+  const textual = kind === 'text' || kind === 'sticky'
+  const filled = kind !== null && !NO_FILL.has(kind)
+  const forSelection = state.styleTarget === 'selection'
+  const headChoices: readonly Arrowheads[] = forSelection ? ARROWHEADS_ORDER : ['end', 'both']
 
   return (
     <>
@@ -64,38 +96,28 @@ export function StylePanel({ view }: StylePanelProps) {
         <div className="style-group">
           <span className="style-group__label">Stroke</span>
           <div className="swatches">
-            {STROKE_COLORS.map((color) => (
-              <button
-                key={color.name}
-                type="button"
-                data-testid={`stroke-${color.name}`}
-                aria-label={`Stroke ${color.name}`}
-                aria-pressed={current.strokeColor === color.value}
-                title={`Stroke ${color.name}`}
-                onClick={() => pick({ strokeColor: color.value })}
-                className={swatchClass(color.value)}
-                style={swatchColour(color.value)}
-              />
-            ))}
+            <SwatchRow label="Stroke" colors={STROKE_COLORS} value={current.strokeColor} onPick={(value) => pick({ strokeColor: value })} />
+            <ColorPopover
+              label="Stroke"
+              palette={STROKE_PALETTE}
+              quick={STROKE_COLORS}
+              value={current.strokeColor}
+              onPick={(value) => pick({ strokeColor: value })}
+            />
           </div>
         </div>
-        {!textual && (
+        {filled && (
           <div className="style-group">
             <span className="style-group__label">Fill</span>
             <div className="swatches">
-              {FILL_COLORS.map((color) => (
-                <button
-                  key={color.name}
-                  type="button"
-                  data-testid={`fill-${color.name}`}
-                  aria-label={`Fill ${color.name}`}
-                  aria-pressed={current.fillColor === color.value}
-                  title={`Fill ${color.name}`}
-                  onClick={() => pick({ fillColor: color.value })}
-                  className={swatchClass(color.value)}
-                  style={swatchColour(color.value)}
-                />
-              ))}
+              <SwatchRow label="Fill" colors={FILL_COLORS} value={current.fillColor} onPick={(value) => pick({ fillColor: value })} />
+              <ColorPopover
+                label="Fill"
+                palette={FILL_PALETTE}
+                quick={FILL_COLORS}
+                value={current.fillColor}
+                onPick={(value) => pick({ fillColor: value })}
+              />
             </div>
           </div>
         )}
@@ -121,19 +143,19 @@ export function StylePanel({ view }: StylePanelProps) {
           <div className="style-group">
             <span className="style-group__label">Sticky</span>
             <div className="swatches">
-              {STICKY_COLORS.map((color) => (
-                <button
-                  key={color.name}
-                  type="button"
-                  data-testid={`sticky-${color.name}`}
-                  aria-label={`Sticky ${color.name}`}
-                  aria-pressed={state.selectedStickyColor === color.value}
-                  title={`Sticky ${color.name}`}
-                  onClick={() => pick({ stickyColor: color.value })}
-                  className={swatchClass(color.value)}
-                  style={swatchColour(color.value)}
-                />
-              ))}
+              <SwatchRow
+                label="Sticky"
+                colors={STICKY_COLORS}
+                value={state.selectedStickyColor}
+                onPick={(value) => pick({ stickyColor: value })}
+              />
+              <ColorPopover
+                label="Sticky"
+                palette={STICKY_PALETTE}
+                quick={STICKY_COLORS}
+                value={state.selectedStickyColor}
+                onPick={(value) => pick({ stickyColor: value })}
+              />
             </div>
           </div>
         )}
@@ -155,6 +177,27 @@ export function StylePanel({ view }: StylePanelProps) {
             </div>
           </div>
         )}
+        {state.selectedArrowheads !== null && (
+          <div className="style-group">
+            <span className="style-group__label">Heads</span>
+            <div className="segmented" role="group" aria-label="Arrowheads">
+              {headChoices.map((heads) => (
+                <button
+                  key={heads}
+                  type="button"
+                  data-testid={`arrowheads-${heads}`}
+                  aria-label={ARROWHEAD_LABELS[heads]}
+                  title={ARROWHEAD_LABELS[heads]}
+                  aria-pressed={state.selectedArrowheads === heads}
+                  onClick={() => pick({ arrowheads: heads })}
+                >
+                  <ArrowheadIcon heads={heads} />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {forSelection && (
         <div className="style-group" role="group" aria-label="Order">
           <button
             type="button"
@@ -177,16 +220,48 @@ export function StylePanel({ view }: StylePanelProps) {
             <SendToBack size={18} strokeWidth={1.75} />
           </button>
         </div>
+        )}
       </fieldset>
     </>
   )
 }
 
+/** Kinds with no fill: their colour is the stroke alone. */
+const NO_FILL: ReadonlySet<ShapeKind> = new Set<ShapeKind>(['text', 'sticky', 'freehand', 'arrow'])
+
+const ARROWHEADS_ORDER: readonly Arrowheads[] = ['none', 'end', 'both']
+
+function ArrowheadIcon({ heads }: { readonly heads: Arrowheads }) {
+  const Icon = heads === 'none' ? Minus : heads === 'end' ? ArrowRight : ArrowLeftRight
+  return <Icon size={16} strokeWidth={2} aria-hidden="true" />
+}
+
+interface SwatchRowProps {
+  readonly label: string
+  readonly colors: readonly NamedColor[]
+  readonly value: string
+  readonly onPick: (value: string) => void
+}
+
+/** The quick colours of one palette, one button each. */
+function SwatchRow({ label, colors, value, onPick }: SwatchRowProps) {
+  const key = label.toLowerCase()
+  return colors.map((color) => (
+    <button
+      key={color.name}
+      type="button"
+      data-testid={`${key}-${color.name}`}
+      aria-label={`${label} ${color.name}`}
+      aria-pressed={value === color.value}
+      title={`${label} ${color.name}`}
+      onClick={() => onPick(color.value)}
+      className={color.value === 'transparent' ? 'swatch swatch--none' : 'swatch'}
+      style={swatchColour(color.value)}
+    />
+  ))
+}
+
 /** A colour swatch. The colour is data, so it stays inline; everything else about the swatch is in CSS. */
 function swatchColour(color: string): CSSProperties | undefined {
   return color === 'transparent' ? undefined : { background: color }
-}
-
-function swatchClass(color: string): string {
-  return color === 'transparent' ? 'swatch swatch--none' : 'swatch'
 }

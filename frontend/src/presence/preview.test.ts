@@ -70,7 +70,7 @@ function overlayWith(parts: Partial<Overlay>): Overlay {
 describe('bodyOfGesture', () => {
   it('sends the last points of a stroke, rounded, and nothing older than the cap', () => {
     const points = Array.from({ length: PREVIEW_POINT_LIMIT + 20 }, (_, i) => [i + 0.123456, i, 0.5] as const)
-    const body = bodyOfGesture(overlayWith({ stroke: { points, strokeColor: '#000000', strokeWidth: 2 } }), null)
+    const body = bodyOfGesture(overlayWith({ stroke: { points, strokeColor: '#000000', strokeWidth: 2 } }))
     expect(body?.kind).toBe('stroke')
     if (body?.kind !== 'stroke') throw new Error('not a stroke')
     expect(body.points).toHaveLength(PREVIEW_POINT_LIMIT)
@@ -80,42 +80,44 @@ describe('bodyOfGesture', () => {
 
   it('sends the moved geometry of the Shapes being dragged', () => {
     const geometry = new Map([['a', { x: 10.004, y: 20, width: 30, height: 40 }]])
-    expect(bodyOfGesture(overlayWith({ geometry }), null)).toEqual({
+    expect(bodyOfGesture(overlayWith({ geometry }))).toEqual({
       kind: 'shapes',
       shapes: [{ id: 'a', x: 10, y: 20, width: 30, height: 40 }],
     })
   })
 
-  it('sends a draft box only for a rectangle or ellipse tool', () => {
-    const outline = { x: 1, y: 2, width: 3, height: 4 }
-    expect(bodyOfGesture(overlayWith({ outline }), 'ellipse')).toEqual({ kind: 'outline', shape: 'ellipse', box: outline })
-    expect(bodyOfGesture(overlayWith({ outline }), null)).toBeNull()
+  it('sends the kind and box of a geometric Shape being drawn, and nothing for a marquee', () => {
+    const box = { x: 1, y: 2, width: 3, height: 4 }
+    const draft = { id: 'draft', kind: 'star' as const, order: '', ...box, strokeColor: '#000000', fillColor: 'transparent', strokeWidth: 2 }
+    expect(bodyOfGesture(overlayWith({ draft }))).toEqual({ kind: 'outline', shape: 'star', box })
+    expect(bodyOfGesture(overlayWith({ outline: box }))).toBeNull()
   })
 
   it('sends an arrow draft, or one moved end of an existing arrow', () => {
     const start = { x: 0, y: 0 }
     const end = { x: 9.999, y: 3 }
-    expect(bodyOfGesture(overlayWith({ arrowPreview: { id: null, start, end } }), null)).toEqual({
+    expect(bodyOfGesture(overlayWith({ arrowPreview: { id: null, start, end } }))).toEqual({
       kind: 'arrow',
       id: null,
       start,
       end: { x: 10, y: 3 },
     })
-    expect(bodyOfGesture(overlayWith({ arrowPreview: { id: 'arrow-1', start, end } }), null)).toMatchObject({ id: 'arrow-1' })
+    expect(bodyOfGesture(overlayWith({ arrowPreview: { id: 'arrow-1', start, end } }))).toMatchObject({ id: 'arrow-1' })
   })
 
   it('sends nothing for a marquee or an empty gesture', () => {
-    expect(bodyOfGesture(overlayWith({}), null)).toBeNull()
+    expect(bodyOfGesture(overlayWith({}))).toBeNull()
   })
 
   it('caps the Shapes of a move', () => {
     const geometry = new Map(Array.from({ length: PREVIEW_SHAPE_LIMIT + 5 }, (_, i) => [`s${i}`, { x: 0, y: 0, width: 1, height: 1 }] as const))
-    const body = bodyOfGesture(overlayWith({ geometry }), null)
+    const body = bodyOfGesture(overlayWith({ geometry }))
     expect(body?.kind === 'shapes' ? body.shapes.length : -1).toBe(PREVIEW_SHAPE_LIMIT)
   })
 
   it('produces bodies that the receiver accepts', () => {
-    const body = bodyOfGesture(overlayWith({ outline: { x: 0, y: 0, width: 5, height: 5 } }), 'rectangle')
+    const draft = { id: 'draft', kind: 'heart' as const, order: '', x: 0, y: 0, width: 5, height: 5, strokeColor: '#000000', fillColor: 'transparent', strokeWidth: 2 }
+    const body = bodyOfGesture(overlayWith({ draft }))
     expect(body).not.toBeNull()
     expect(parsePreview({ ...body, seq: 1 })).not.toBeNull()
   })

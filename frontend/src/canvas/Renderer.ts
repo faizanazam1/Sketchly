@@ -3,7 +3,8 @@ import { strokeSize } from '../board/freehand'
 import { boxesOverlap, inflate, unionBoxes } from '../board/geometry'
 import type { ArrowShape, Box, Point, Shape } from '../board/types'
 import { boxOfPoints } from '../board/arrows'
-import type { StrokeDraft } from '../tools/types'
+import type { ArrowDraftStyle, StrokeDraft } from '../tools/types'
+import { traceGeoPath } from '../board/geoShapes'
 import type { ResolvedPreview } from '../presence/preview'
 import { type CameraState, boardToScreen, screenBoxToBoard } from './Camera'
 import { HANDLE_SIZE, handlePoints } from './handles'
@@ -122,16 +123,18 @@ export interface Scene {
   readonly selectedIds: ReadonlySet<string>
   /** Bounding box of the selection, drawn with resize handles. Null when no selection is shown. */
   readonly selectionBounds: Box | null
-  /** A dashed outline: a rectangle Preview or a selection box. */
+  /** A dashed outline: the marquee of a box selection. */
   readonly outline: Box | null
+  /** A geometric Shape being drawn, painted as it will be committed. */
+  readonly draft?: Shape | null
   /** A freehand stroke still being drawn. */
   readonly stroke?: StrokeDraft | null
   /** Other Participants: their cursors and selections. */
   readonly remotes?: readonly RemoteView[]
   /** The Shape an arrow end would attach to, drawn with a highlight. */
   readonly highlightId?: string | null
-  /** An arrow being drawn, not yet a Shape. */
-  readonly arrowDraft?: { readonly start: Point; readonly end: Point } | null
+  /** An arrow being drawn, not yet a Shape, in the style it will be committed with (the default style when none is given). */
+  readonly arrowDraft?: { readonly start: Point; readonly end: Point; readonly style?: ArrowDraftStyle } | null
   /** The text or sticky Shape being edited in the HTML text box. Its text is not drawn here. */
   readonly editingId?: string | null
   /** Other Participants' Previews, resolved to Board geometry. Drawn above the Board, below cursors. */
@@ -251,10 +254,11 @@ export class Renderer {
       drawn += 1
       paintShape(this.context, shape, scene.editingId ?? null)
     }
+    if (scene.draft && boxesOverlap(paintedBounds(scene.draft), region)) paintShape(this.context, scene.draft)
     if (scene.stroke) {
       const bounds = draftBounds(scene.stroke)
       if (bounds && boxesOverlap(bounds, region)) {
-        paintStroke(this.context, scene.stroke.points, scene.stroke.strokeColor, scene.stroke.strokeWidth, false)
+        paintStroke(this.context, scene.stroke.points, scene.stroke.strokeColor, scene.stroke.strokeWidth)
       }
     }
     for (const shape of scene.shapes) {
@@ -271,7 +275,8 @@ export class Renderer {
       if (target) this.drawHighlight(target, unit)
     }
     if (scene.arrowDraft) {
-      paintArrow(this.context, scene.arrowDraft.start, scene.arrowDraft.end, DEFAULT_STYLE.strokeColor, DEFAULT_STYLE.strokeWidth)
+      const style = scene.arrowDraft.style ?? { ...DEFAULT_STYLE, arrowheads: 'end' as const }
+      paintArrow(this.context, scene.arrowDraft.start, scene.arrowDraft.end, style.strokeColor, style.strokeWidth, style.arrowheads)
     }
     if (scene.outline && boxesOverlap(scene.outline, region)) this.drawMarquee(scene.outline, unit)
     // Remote presence last, so it sits above the local overlays. Cursors are drawn in screen space.
@@ -294,7 +299,7 @@ export class Renderer {
     ctx.save()
     switch (preview.kind) {
       case 'stroke':
-        paintStroke(ctx, preview.points, preview.colour, preview.strokeWidth, false)
+        paintStroke(ctx, preview.points, preview.colour, preview.strokeWidth)
         break
       case 'ghosts': {
         ctx.globalAlpha = GHOST_ALPHA
@@ -318,9 +323,12 @@ export class Renderer {
         ctx.lineWidth = 1.5 * unit
         if (preview.shape === 'rectangle') {
           ctx.strokeRect(x, y, width, height)
-        } else {
+        } else if (preview.shape === 'ellipse') {
           ctx.beginPath()
           ctx.ellipse(x + width / 2, y + height / 2, width / 2, height / 2, 0, 0, Math.PI * 2)
+          ctx.stroke()
+        } else {
+          traceGeoPath(ctx, preview.shape, preview.box)
           ctx.stroke()
         }
         break

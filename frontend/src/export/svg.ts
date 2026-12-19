@@ -1,4 +1,5 @@
 import { freehandBoardPoints } from '../board/freehand'
+import { geoPathData } from '../board/geoShapes'
 import type { Shape } from '../board/types'
 import { STICKY_RADIUS, STICKY_SHADOW, arrowHeadPoints, arrowShaftEnd, rectangleRadius } from '../canvas/paint'
 import { outlinePathData, strokeOutline } from '../canvas/strokes'
@@ -14,6 +15,8 @@ export type TextMeasure = (line: string, fontSize: number) => number
 export interface SvgOptions {
   /** White background behind everything, or transparent. */
   readonly background: boolean
+  /** The background's colour. Default white. */
+  readonly backgroundColor?: string
   readonly measureText?: TextMeasure
 }
 
@@ -32,7 +35,7 @@ export function boardToSvg(shapes: readonly Shape[], options: SvgOptions): strin
   const measure = options.measureText ?? approximateMeasure
   const body: string[] = []
   if (shapes.some((shape) => shape.kind === 'sticky')) body.push(stickyShadowFilter())
-  if (options.background) body.push(backgroundRect(area))
+  if (options.background) body.push(backgroundRect(area, options.backgroundColor ?? '#ffffff'))
   for (const shape of shapes) {
     const markup = shapeToSvg(shape, measure)
     if (markup) body.push(markup)
@@ -60,8 +63,8 @@ function stickyShadowFilter(): string {
   return `<defs><filter id="${STICKY_SHADOW_ID}" x="-10%" y="-10%" width="120%" height="130%">${shadows}</filter></defs>`
 }
 
-function backgroundRect(area: ExportArea): string {
-  return `<rect x="${area.x}" y="${area.y}" width="${area.width}" height="${area.height}" fill="#ffffff"/>`
+function backgroundRect(area: ExportArea, color: string): string {
+  return `<rect x="${area.x}" y="${area.y}" width="${area.width}" height="${area.height}" fill="${color}"/>`
 }
 
 function shapeToSvg(shape: Shape, measure: TextMeasure): string {
@@ -73,24 +76,35 @@ function shapeToSvg(shape: Shape, measure: TextMeasure): string {
       const cy = shape.y + shape.height / 2
       return `<ellipse cx="${num(cx)}" cy="${num(cy)}" rx="${num(shape.width / 2)}" ry="${num(shape.height / 2)}" ${paintAttributes(shape)}/>`
     }
+    case 'diamond':
+    case 'triangle':
+    case 'hexagon':
+    case 'star':
+    case 'cloud':
+    case 'heart':
+      return `<path d="${geoPathData(shape.kind, shape, num)}" ${paintAttributes(shape)} stroke-linejoin="round"/>`
     case 'freehand': {
-      const outline = strokeOutline(freehandBoardPoints(shape), shape.strokeWidth, true)
+      const outline = strokeOutline(freehandBoardPoints(shape), shape.strokeWidth)
       if (outline.length === 0) return ''
       const d = outlinePathData(outline, num)
       return `<path d="${d}" fill="${escapeXml(shape.strokeColor)}"/>`
     }
     case 'arrow': {
-      const [tip, left, right] = arrowHeadPoints(shape.start, shape.end, shape.strokeWidth)
-      const shaftEnd = arrowShaftEnd(shape.start, shape.end, shape.strokeWidth)
+      const { start, end, strokeWidth, arrowheads } = shape
       const color = escapeXml(shape.strokeColor)
+      const shaftEnd = arrowheads === 'none' ? end : arrowShaftEnd(start, end, strokeWidth)
+      const shaftStart = arrowheads === 'both' ? arrowShaftEnd(end, start, strokeWidth) : start
       const line =
-        `<line x1="${num(shape.start.x)}" y1="${num(shape.start.y)}" x2="${num(shaftEnd.x)}" y2="${num(shaftEnd.y)}" ` +
-        `stroke="${color}" stroke-width="${num(shape.strokeWidth)}" stroke-linecap="round"/>`
-      const points = [tip, left, right].map((p) => `${num(p.x)},${num(p.y)}`).join(' ')
-      return (
-        `${line}<polygon points="${points}" fill="${color}" stroke="${color}" ` +
-        `stroke-width="${num(Math.max(1, shape.strokeWidth / 2))}" stroke-linejoin="round"/>`
-      )
+        `<line x1="${num(shaftStart.x)}" y1="${num(shaftStart.y)}" x2="${num(shaftEnd.x)}" y2="${num(shaftEnd.y)}" ` +
+        `stroke="${color}" stroke-width="${num(strokeWidth)}" stroke-linecap="round"/>`
+      const head = (from: typeof start, to: typeof end) => {
+        const points = arrowHeadPoints(from, to, strokeWidth).map((p) => `${num(p.x)},${num(p.y)}`).join(' ')
+        return (
+          `<polygon points="${points}" fill="${color}" stroke="${color}" ` +
+          `stroke-width="${num(Math.max(1, strokeWidth / 2))}" stroke-linejoin="round"/>`
+        )
+      }
+      return line + (arrowheads === 'none' ? '' : head(start, end)) + (arrowheads === 'both' ? head(end, start) : '')
     }
     case 'text':
       return textToSvg(shape.x, shape.y, shape.width, shape.fontSize, shape.text, shape.strokeColor, measure)

@@ -1,5 +1,5 @@
 import type { BoardModel } from '../board/BoardModel'
-import type { Box, FreehandPoint, Point, ShapeProps } from '../board/types'
+import type { Arrowheads, Box, FreehandPoint, GeoShape, Point, ShapeProps } from '../board/types'
 import type { Selection } from './selection'
 
 /** What a tool may use: the Board (for queries and Commits) and the local selection. */
@@ -44,8 +44,10 @@ export interface StrokeDraft {
  */
 export interface Overlay {
   readonly geometry: ReadonlyMap<string, Box>
-  /** A dashed outline: a rectangle Preview or a selection box. */
+  /** A dashed outline: the marquee of a box selection. */
   readonly outline: Box | null
+  /** A geometric Shape being drawn, painted as it will look once committed. */
+  readonly draft?: GeoShape
   /** A freehand stroke still being drawn. */
   readonly stroke?: StrokeDraft
   /** A Shape to highlight as the target an arrow end would attach to. */
@@ -61,6 +63,14 @@ export interface ArrowPreview {
   readonly id: string | null
   readonly start: Point
   readonly end: Point
+  /** How an arrow being drawn looks: the style it will be committed with. */
+  readonly style?: ArrowDraftStyle
+}
+
+export interface ArrowDraftStyle {
+  readonly strokeColor: string
+  readonly strokeWidth: number
+  readonly arrowheads: Arrowheads
 }
 
 export const EMPTY_OVERLAY: Overlay = { geometry: new Map(), outline: null }

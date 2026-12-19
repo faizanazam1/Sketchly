@@ -1,3 +1,4 @@
+import { geoContainsPoint } from './geoShapes'
 import type { Box, Point, Shape } from './types'
 
 /** Whether a point lies inside a box, allowing `tolerance` Board units outside its edges. */
@@ -23,13 +24,23 @@ export function ellipseContainsPoint(box: Box, point: Point, tolerance = 0): boo
   return dx * dx + dy * dy <= 1
 }
 
-/** Whether a point hits a Shape: its box for rectangles, its outline and interior for ellipses. */
+/**
+ * Whether a point hits a Shape: its box for rectangles, the area inside the outline for ellipses
+ * and the other geometric figures.
+ */
 export function shapeContainsPoint(shape: Shape, point: Point, tolerance = 0): boolean {
   switch (shape.kind) {
     case 'rectangle':
       return boxContainsPoint(shape, point, tolerance)
     case 'ellipse':
       return ellipseContainsPoint(shape, point, tolerance)
+    case 'diamond':
+    case 'triangle':
+    case 'hexagon':
+    case 'star':
+    case 'cloud':
+    case 'heart':
+      return geoContainsPoint(shape.kind, shape, point, tolerance)
     case 'freehand':
       // Coarse: the stroke's box. The Board model hit-tests strokes against their line.
       return boxContainsPoint(shape, point, tolerance)

@@ -1,0 +1,15 @@
+/* The theme switch: a quiet square icon button, the same height as the header's other buttons. */
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-height);
+  min-width: var(--control-height);
+  height: var(--control-height);
+  padding: 0;
+  color: var(--color-text-muted);
+}
+
+.theme-toggle:hover:not(:disabled) {
+  color: var(--color-text);
+}

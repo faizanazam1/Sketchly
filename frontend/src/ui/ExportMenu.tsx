@@ -4,6 +4,7 @@ import { ChevronDown, Download } from 'lucide-react'
 import type { BoardModel } from '../board/BoardModel'
 import type { BoardView } from '../canvas/BoardView'
 import { downloadBlob, exportBoard, exportFileName, type ExportFormat } from '../export/exportBoard'
+import { resolvedTheme, type Theme } from '../theme'
 import './ExportMenu.css'
 
 interface ExportMenuProps {
@@ -25,6 +26,8 @@ export function ExportMenu({ board, view }: ExportMenuProps) {
   const [format, setFormat] = useState<ExportFormat>('png')
   const [background, setBackground] = useState(true)
   const [scale, setScale] = useState<1 | 2>(1)
+  // Starts as the theme on screen each time the menu opens; the file can use either.
+  const [theme, setTheme] = useState<Theme>(resolvedTheme)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Placed from the button when it opens: below it when there is room (the lab), else above it (the dock).
@@ -75,6 +78,7 @@ export function ExportMenu({ board, view }: ExportMenuProps) {
     // to the viewport, so the tool bar's scrolling never clips it.
     const right = Math.max(8, window.innerWidth - rect.right)
     const roomBelow = window.innerHeight - rect.bottom
+    setTheme(resolvedTheme())
     setPopover(roomBelow >= 300 ? { top: rect.bottom + 8, right } : { bottom: window.innerHeight - rect.top + 12, right })
   }
 
@@ -86,7 +90,7 @@ export function ExportMenu({ board, view }: ExportMenuProps) {
     setError(null)
     try {
       const shapeIds = view.selection.list()
-      const blob = await exportBoard(board, { format, background, scale, shapeIds })
+      const blob = await exportBoard(board, { format, background, scale, shapeIds, theme })
       downloadBlob(blob, exportFileName(format, shapeIds.length > 0))
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Export failed')
@@ -129,6 +133,17 @@ export function ExportMenu({ board, view }: ExportMenuProps) {
               >
                 <option value="png">PNG</option>
                 <option value="svg">SVG</option>
+              </select>
+            </label>
+            <label>
+              Theme{' '}
+              <select
+                data-testid="export-theme"
+                value={theme}
+                onChange={(event) => setTheme(event.target.value === 'dark' ? 'dark' : 'light')}
+              >
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
               </select>
             </label>
             <label>

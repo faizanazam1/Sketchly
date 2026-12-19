@@ -1,9 +1,9 @@
-import type { BoardModel } from '../board/BoardModel'
+import { DEFAULT_FONT_SIZE, DEFAULT_STICKY_COLOR, DEFAULT_STYLE, type BoardModel } from '../board/BoardModel'
 import { boxOfPoints, mapPoint } from '../board/arrows'
 import { inflate, unionBoxes } from '../board/geometry'
-import type { Box, Point, Shape, ShapeKind, ShapeProps, Style } from '../board/types'
+import type { Arrowheads, Box, Point, Shape, ShapeKind, ShapeProps, Style } from '../board/types'
 import type { Presence } from '../presence/Presence'
-import { arrowWithEnds, bodyOfGesture, resolveRemotePreviews, type DraftKind } from '../presence/preview'
+import { arrowWithEnds, bodyOfGesture, resolveRemotePreviews } from '../presence/preview'
 import { DEFAULT_TOOL, findTool, type ToolId } from '../tools/registry'
 import { Selection } from '../tools/selection'
 import {
@@ -33,6 +33,12 @@ export interface ViewState {
   readonly canUndo: boolean
   readonly canRedo: boolean
   readonly selectedCount: number
+  /**
+   * What the Style panel edits: the selection, or (with nothing selected and a drawing tool active)
+   * the style of the next Shape that tool draws. Null shows no panel. The `selected*` fields below
+   * describe the first selected Shape, or the next Shape when the target is the tool.
+   */
+  readonly styleTarget: 'selection' | 'tool' | null
   /** Style of the first selected Shape, or null when nothing is selected. */
   readonly selectedStyle: Style | null
   /** Kind of the first selected Shape, or null when nothing is selected. */
@@ -41,6 +47,8 @@ export interface ViewState {
   readonly selectedFontSize: number | null
   /** Colour of the first selected Shape when it is a sticky note, else null. */
   readonly selectedStickyColor: string | null
+  /** Arrowheads of the first selected Shape when it is an arrow, else null. */
+  readonly selectedArrowheads: Arrowheads | null
   /** Why this Participant cannot change the Board right now, or null when it can. */
   readonly readOnlyReason: string | null
 }
@@ -213,7 +221,9 @@ export class BoardView {
   applyStyle(props: ShapeProps): void {
     if (this.readOnly) return
     this.newShapeStyle = { ...this.newShapeStyle, ...props }
-    this.board.updateShapes(this.selection.list(), props)
+    if (this.selection.size > 0) this.board.updateShapes(this.selection.list(), props)
+    // With nothing selected only the style of new Shapes changed, and no Commit will publish it.
+    else this.publish()
   }
 
   bringToFront(): void {
@@ -334,16 +344,49 @@ export class BoardView {
   private snapshot(): ViewState {
     const first = this.selection.list()[0]
     const shape = first === undefined ? undefined : this.board.getShape(first)
-    return {
+    const common = {
       toolId: this.toolId,
       canUndo: this.board.canUndo(),
       canRedo: this.board.canRedo(),
       selectedCount: this.selection.size,
-      selectedStyle: shape ? styleOf(shape) : null,
-      selectedKind: shape?.kind ?? null,
-      selectedFontSize: shape?.kind === 'text' || shape?.kind === 'sticky' ? shape.fontSize : null,
-      selectedStickyColor: shape?.kind === 'sticky' ? shape.stickyColor : null,
       readOnlyReason: this.readOnlyReason,
+    }
+    if (shape) {
+      return {
+        ...common,
+        styleTarget: 'selection',
+        selectedStyle: styleOf(shape),
+        selectedKind: shape.kind,
+        selectedFontSize: shape.kind === 'text' || shape.kind === 'sticky' ? shape.fontSize : null,
+        selectedStickyColor: shape.kind === 'sticky' ? shape.stickyColor : null,
+        selectedArrowheads: shape.kind === 'arrow' ? shape.arrowheads : null,
+      }
+    }
+    const kind = kindDrawnBy(this.toolId)
+    if (kind === null) {
+      return {
+        ...common,
+        styleTarget: null,
+        selectedStyle: null,
+        selectedKind: null,
+        selectedFontSize: null,
+        selectedStickyColor: null,
+        selectedArrowheads: null,
+      }
+    }
+    const chosen = this.newShapeStyle
+    return {
+      ...common,
+      styleTarget: 'tool',
+      selectedStyle: {
+        strokeColor: chosen.strokeColor ?? DEFAULT_STYLE.strokeColor,
+        fillColor: chosen.fillColor ?? DEFAULT_STYLE.fillColor,
+        strokeWidth: chosen.strokeWidth ?? DEFAULT_STYLE.strokeWidth,
+      },
+      selectedKind: kind,
+      selectedFontSize: kind === 'text' || kind === 'sticky' ? (chosen.fontSize ?? DEFAULT_FONT_SIZE) : null,
+      selectedStickyColor: kind === 'sticky' ? (chosen.stickyColor ?? DEFAULT_STICKY_COLOR) : null,
+      selectedArrowheads: this.toolId === 'line' ? null : kind === 'arrow' ? (chosen.arrowheads === 'both' ? 'both' : 'end') : null,
     }
   }
 
@@ -382,6 +425,7 @@ export class BoardView {
       selectedIds,
       selectionBounds,
       outline: overlay.outline,
+      draft: overlay.draft ?? null,
       stroke: overlay.stroke ?? null,
       remotes,
       highlightId: overlay.highlightId ?? null,
@@ -495,8 +539,7 @@ export class BoardView {
    */
   private publishPreview(): void {
     if (!this.gesture) return
-    const draft: DraftKind | null = this.toolId === 'rectangle' || this.toolId === 'ellipse' ? this.toolId : null
-    this.presence?.setPreview(bodyOfGesture(this.gesture.overlay, draft))
+    this.presence?.setPreview(bodyOfGesture(this.gesture.overlay))
   }
 
   private context(): ToolContext {
@@ -678,6 +721,13 @@ export class BoardView {
   }
 }
 
+/** The kind of Shape a tool draws, or null for the select tool. A line is an arrow without heads. */
+function kindDrawnBy(toolId: ToolId): ShapeKind | null {
+  if (toolId === 'select') return null
+  if (toolId === 'line') return 'arrow'
+  return toolId
+}
+
 function styleOf(shape: Shape): Style {
   return { strokeColor: shape.strokeColor, fillColor: shape.fillColor, strokeWidth: shape.strokeWidth }
 }
@@ -706,6 +756,7 @@ function overlayRegion(scene: Scene, selected: readonly Shape[], remote: Box | n
   const parts: Box[] = []
   if (scene.selectionBounds) parts.push(scene.selectionBounds)
   if (scene.outline) parts.push(scene.outline)
+  if (scene.draft) parts.push(paintedBounds(scene.draft))
   if (remote) parts.push(remote)
   for (const shape of selected) parts.push(paintedBounds(shape))
   if (scene.stroke) {

@@ -1,5 +1,6 @@
 import { freehandBoardPoints } from '../board/freehand'
-import type { FreehandPoint, FreehandShape, Point, Shape, StickyShape, TextShape } from '../board/types'
+import { type PathGeoKind, traceGeoPath } from '../board/geoShapes'
+import type { Arrowheads, FreehandPoint, FreehandShape, Point, Shape, StickyShape, TextShape } from '../board/types'
 import { strokePath } from './strokes'
 import { TEXT_PADDING, boardFont, lineHeightOf, wrapText } from './textLayout'
 
@@ -82,11 +83,19 @@ export function paintShape(ctx: CanvasRenderingContext2D, shape: Shape, editingI
     case 'ellipse':
       paintEllipse(ctx, shape)
       break
+    case 'diamond':
+    case 'triangle':
+    case 'hexagon':
+    case 'star':
+    case 'cloud':
+    case 'heart':
+      paintFigure(ctx, shape, shape.kind)
+      break
     case 'freehand':
       paintFreehand(ctx, shape)
       break
     case 'arrow':
-      paintArrow(ctx, shape.start, shape.end, shape.strokeColor, shape.strokeWidth)
+      paintArrow(ctx, shape.start, shape.end, shape.strokeColor, shape.strokeWidth, shape.arrowheads)
       break
     case 'text':
       if (shape.id !== editingId) paintWrappedText(ctx, shape)
@@ -97,13 +106,17 @@ export function paintShape(ctx: CanvasRenderingContext2D, shape: Shape, editingI
   }
 }
 
-/** A straight line from start to end with an arrowhead at end. Its ends are the drawn points. */
+/**
+ * A straight line from start to end, with a head at the end, at both ends or at neither (a line).
+ * Its ends are the drawn points.
+ */
 export function paintArrow(
   ctx: CanvasRenderingContext2D,
   start: Point,
   end: Point,
   color: string,
   strokeWidth: number,
+  arrowheads: Arrowheads = 'end',
 ): void {
   ctx.save()
   ctx.strokeStyle = color
@@ -111,12 +124,19 @@ export function paintArrow(
   ctx.lineWidth = strokeWidth
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
-  const shaftEnd = arrowShaftEnd(start, end, strokeWidth)
+  const shaftEnd = arrowheads === 'none' ? end : arrowShaftEnd(start, end, strokeWidth)
+  const shaftStart = arrowheads === 'both' ? arrowShaftEnd(end, start, strokeWidth) : start
   ctx.beginPath()
-  ctx.moveTo(start.x, start.y)
+  ctx.moveTo(shaftStart.x, shaftStart.y)
   ctx.lineTo(shaftEnd.x, shaftEnd.y)
   ctx.stroke()
-  // The head is filled, then outlined thinly with round joins, which softens its three corners.
+  if (arrowheads !== 'none') paintArrowHead(ctx, start, end, strokeWidth)
+  if (arrowheads === 'both') paintArrowHead(ctx, end, start, strokeWidth)
+  ctx.restore()
+}
+
+/** A head at `end`, pointing away from `start`: filled, then outlined thinly with round joins to soften its corners. */
+function paintArrowHead(ctx: CanvasRenderingContext2D, start: Point, end: Point, strokeWidth: number): void {
   const [tip, left, right] = arrowHeadPoints(start, end, strokeWidth)
   ctx.lineWidth = Math.max(1, strokeWidth / 2)
   ctx.beginPath()
@@ -126,25 +146,23 @@ export function paintArrow(
   ctx.closePath()
   ctx.fill()
   ctx.stroke()
-  ctx.restore()
 }
 
-/** A stroke is a filled outline. `complete` is false while the stroke is still being drawn. */
+/** A stroke is a filled outline. A stroke still being drawn is painted the same way as a committed one. */
 export function paintStroke(
   ctx: CanvasRenderingContext2D,
   points: readonly FreehandPoint[],
   color: string,
   strokeWidth: number,
-  complete: boolean,
 ): void {
   ctx.save()
   ctx.fillStyle = color
-  ctx.fill(strokePath(points, strokeWidth, complete))
+  ctx.fill(strokePath(points, strokeWidth))
   ctx.restore()
 }
 
 function paintFreehand(ctx: CanvasRenderingContext2D, shape: FreehandShape): void {
-  paintStroke(ctx, freehandBoardPoints(shape), shape.strokeColor, shape.strokeWidth, true)
+  paintStroke(ctx, freehandBoardPoints(shape), shape.strokeColor, shape.strokeWidth)
 }
 
 /** The soft shadow under a sticky note: offset layers, in Board units, so it scales with the zoom. */
@@ -195,6 +213,21 @@ function paintWrappedText(ctx: CanvasRenderingContext2D, shape: TextShape | Stic
 function paintRectangle(ctx: CanvasRenderingContext2D, shape: Shape): void {
   ctx.save()
   roundedRectPath(ctx, shape.x, shape.y, shape.width, shape.height, rectangleRadius(shape.width, shape.height))
+  if (shape.fillColor !== 'transparent') {
+    ctx.fillStyle = shape.fillColor
+    ctx.fill()
+  }
+  ctx.strokeStyle = shape.strokeColor
+  ctx.lineWidth = shape.strokeWidth
+  ctx.lineJoin = 'round'
+  ctx.stroke()
+  ctx.restore()
+}
+
+/** A figure from `board/geoShapes.ts`, fitted to the Shape's box, with round joins at its corners. */
+function paintFigure(ctx: CanvasRenderingContext2D, shape: Shape, kind: PathGeoKind): void {
+  ctx.save()
+  traceGeoPath(ctx, kind, shape)
   if (shape.fillColor !== 'transparent') {
     ctx.fillStyle = shape.fillColor
     ctx.fill()

@@ -1,7 +1,6 @@
 /**
- * Plain, read-only shapes returned by the Board model's queries.
- * Later kinds (ellipse, arrow, freehand, text, sticky) join the `Shape` union and get
- * their own interface; common properties live in `ShapeCommon`.
+ * Plain, read-only shapes returned by the Board model's queries. Each kind has its own interface;
+ * common properties live in `ShapeCommon`.
  */
 
 export interface Box {
@@ -29,12 +28,29 @@ export interface ShapeCommon extends Box, Style {
   readonly order: string
 }
 
-export interface RectangleShape extends ShapeCommon {
+/**
+ * Geometric Shapes: their geometry is just their box, and their outline is a fixed figure fitted to
+ * it (see `board/geoShapes.ts`). Stored and edited the same way; only the figure differs.
+ */
+export const GEO_KINDS = ['rectangle', 'ellipse', 'diamond', 'triangle', 'hexagon', 'star', 'cloud', 'heart'] as const
+
+export type GeoKind = (typeof GEO_KINDS)[number]
+
+export function isGeoKind(value: unknown): value is GeoKind {
+  return typeof value === 'string' && (GEO_KINDS as readonly string[]).includes(value)
+}
+
+/** A geometric Shape: a rectangle, an ellipse inscribed in its box, or another figure fitted to it. */
+export interface GeoShape extends ShapeCommon {
+  readonly kind: GeoKind
+}
+
+export interface RectangleShape extends GeoShape {
   readonly kind: 'rectangle'
 }
 
 /** An ellipse inscribed in its box. */
-export interface EllipseShape extends ShapeCommon {
+export interface EllipseShape extends GeoShape {
   readonly kind: 'ellipse'
 }
 
@@ -73,10 +89,10 @@ export interface StickyShape extends ShapeCommon, TextStyle, StickyStyle {
 }
 
 /** Every Shape kind currently understood by the Board model. */
-export type Shape = RectangleShape | EllipseShape | FreehandShape | TextShape | StickyShape | ArrowShape
+export type Shape = GeoShape | FreehandShape | TextShape | StickyShape | ArrowShape
 
 /** Properties that `updateShapes` may set. Kind-specific ones apply only to the kinds that have them. */
-export type ShapeProps = Partial<Style & TextStyle & StickyStyle>
+export type ShapeProps = Partial<Style & TextStyle & StickyStyle & ArrowStyle>
 
 /**
  * One end of an arrow as queries report it. `x, y` is where the end is drawn: for an attached end,
@@ -90,11 +106,25 @@ export interface ArrowEnd {
   readonly shapeId?: string
 }
 
+/** Which ends of an arrow carry a head. An arrow with no heads is a line. */
+export const ARROWHEADS = ['end', 'both', 'none'] as const
+
+export type Arrowheads = (typeof ARROWHEADS)[number]
+
+export function isArrowheads(value: unknown): value is Arrowheads {
+  return typeof value === 'string' && (ARROWHEADS as readonly string[]).includes(value)
+}
+
+export interface ArrowStyle {
+  /** Stored only when set; an arrow without it has a head at its end, as arrows always did. */
+  readonly arrowheads: Arrowheads
+}
+
 /**
  * A straight arrow. Its box is the bounding box of its drawn ends (as queried). Ends are resolved
  * at query time; see `board/arrows.ts`.
  */
-export interface ArrowShape extends ShapeCommon {
+export interface ArrowShape extends ShapeCommon, ArrowStyle {
   readonly kind: 'arrow'
   readonly start: ArrowEnd
   readonly end: ArrowEnd
@@ -112,8 +142,8 @@ export type TextInput = { readonly kind: 'text' } & Box & Partial<Style> & Parti
 /** Input for a sticky note. It starts with empty text. */
 export type StickyInput = { readonly kind: 'sticky' } & Box & Partial<Style> & Partial<TextStyle & StickyStyle>
 
-/** Input for a Shape whose geometry is just its box (rectangle, ellipse). */
-export type BoxShapeInput = { readonly kind: 'rectangle' | 'ellipse' } & Box & Partial<Style>
+/** Input for a geometric Shape: its geometry is just its box. */
+export type BoxShapeInput = { readonly kind: GeoKind } & Box & Partial<Style>
 
 /**
  * Input for a freehand stroke. `points` are absolute Board coordinates with pressure. The Board

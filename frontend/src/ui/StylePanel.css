@@ -8,6 +8,7 @@
   padding: 0;
   border: 0;
   font-family: var(--font-sans);
+  user-select: none;
 }
 
 .style-group {

@@ -19,12 +19,15 @@ import {
   normalizeFreehand,
   strokeSize,
 } from './freehand'
+import { isArrowheads, isGeoKind } from './types'
 import type {
   ArrowShape,
+  ArrowStyle,
   Box,
   BoxChange,
   FreehandPoint,
   FreehandShape,
+  GeoKind,
   Point,
   ShapeInput,
   ShapeProps,
@@ -38,7 +41,7 @@ import type {
 export type ArrowInput = {
   readonly start: StoredArrowEnd
   readonly end: StoredArrowEnd
-} & Partial<Style>
+} & Partial<Style & ArrowStyle>
 
 /** Which end of an arrow a command writes. */
 export type ArrowEndName = 'start' | 'end'
@@ -386,6 +389,8 @@ export class BoardModel {
       entry.set('order', order)
       entry.set('start', start)
       entry.set('end', end)
+      // Arrows without the property have a head at their end, so the default is not stored.
+      if (input.arrowheads && input.arrowheads !== 'end') entry.set('arrowheads', input.arrowheads)
       writeArrowBox(entry, start, end)
     })
     return id
@@ -633,6 +638,7 @@ function isStorableProp(value: unknown): value is string | number {
 function appliesTo(kind: Shape['kind'], key: string): boolean {
   if (key === 'fontSize') return kind === 'text' || kind === 'sticky'
   if (key === 'stickyColor') return kind === 'sticky'
+  if (key === 'arrowheads') return kind === 'arrow'
   return true
 }
 
@@ -667,7 +673,9 @@ function readStoredArrow(id: string, entry: Y.Map<unknown>): StoredArrow | undef
   const start = readStoredEnd(entry.get('start'))
   const end = readStoredEnd(entry.get('end'))
   if (!box || !style || typeof order !== 'string' || !start || !end) return undefined
-  return { id, kind: 'arrow', order, ...box, ...style, start, end }
+  const stored = entry.get('arrowheads')
+  const arrowheads = isArrowheads(stored) ? stored : 'end'
+  return { id, kind: 'arrow', order, ...box, ...style, arrowheads, start, end }
 }
 
 function readStoredEnd(value: unknown): StoredArrowEnd | undefined {
@@ -698,18 +706,16 @@ function resolveStored(raw: StoredArrow, targetOf: TargetOf): ArrowShape {
 
 function readShape(id: string, entry: Y.Map<unknown>): Shape | undefined {
   switch (entry.get('kind')) {
-    case 'rectangle':
-      return readBoxShape(id, entry, 'rectangle')
-    case 'ellipse':
-      return readBoxShape(id, entry, 'ellipse')
     case 'freehand':
       return readFreehand(id, entry)
     case 'text':
       return readTextShape(id, entry)
     case 'sticky':
       return readStickyShape(id, entry)
-    default:
-      return undefined
+    default: {
+      const kind = entry.get('kind')
+      return isGeoKind(kind) ? readBoxShape(id, entry, kind) : undefined
+    }
   }
 }
 
@@ -759,8 +765,8 @@ function readPoints(value: unknown): FreehandPoint[] | undefined {
   return points.length > 0 ? points : undefined
 }
 
-/** A Shape whose geometry is just its box (rectangle, ellipse). */
-function readBoxShape(id: string, entry: Y.Map<unknown>, kind: 'rectangle' | 'ellipse'): Shape | undefined {
+/** A geometric Shape: its geometry is just its box. */
+function readBoxShape(id: string, entry: Y.Map<unknown>, kind: GeoKind): Shape | undefined {
   const box = readBox(entry)
   const style = readStyle(entry)
   const order = entry.get('order')

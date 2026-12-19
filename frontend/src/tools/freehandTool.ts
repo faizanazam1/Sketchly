@@ -23,13 +23,22 @@ class FreehandGesture implements Gesture {
     this.points.push(toPoint(point))
   }
 
+  /** The stroke colour and width chosen in the Style panel, or the Board defaults. */
+  private get style(): { strokeColor: string; strokeWidth: number } {
+    return {
+      strokeColor: this.context.newShapeStyle.strokeColor ?? DEFAULT_STYLE.strokeColor,
+      strokeWidth: this.context.newShapeStyle.strokeWidth ?? DEFAULT_STYLE.strokeWidth,
+    }
+  }
+
   release(point: PointerSample): void {
     // A pen reports pressure 0 on pointer up. The final point keeps the pressure it had while drawing.
     const last = this.points[this.points.length - 1]
     this.points.push([point.x, point.y, last[2]])
     const extent = extentOf(this.points)
     if (extent.width < MIN_SIZE && extent.height < MIN_SIZE) return
-    this.context.board.createShape({ kind: 'freehand', points: this.points })
+    const { strokeColor, strokeWidth } = this.style
+    this.context.board.createShape({ kind: 'freehand', points: this.points, strokeColor, strokeWidth })
   }
 
   cancel(): void {
@@ -40,7 +49,7 @@ class FreehandGesture implements Gesture {
     return {
       geometry: new Map(),
       outline: null,
-      stroke: { points: this.points, strokeColor: DEFAULT_STYLE.strokeColor, strokeWidth: DEFAULT_STYLE.strokeWidth },
+      stroke: { points: this.points, ...this.style },
     }
   }
 }

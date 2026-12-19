@@ -94,5 +94,21 @@ mirrors it for SVG.
   `STICKY_SHADOW_REACH` units past the card, and the painted bounds include it.
 - Freehand strokes are drawn by perfect-freehand with a sine pressure ease and round caps. The outline is drawn
   as smooth quadratic curves (`outlinePathData`) instead of straight segments.
+- Diamond, triangle, hexagon, star, cloud and heart are unit-square outlines in `board/geoShapes.ts`, scaled to
+  the Shape's box and drawn with round joins. The same outline drives painting, SVG export, hit testing and where
+  a bound arrow leaves the Shape.
+- Arrowheads follow the arrow's `arrowheads`: none, one at the end, or one at each end.
+- While a Shape is being drawn, its draft is painted exactly as it will be committed, in the chosen style, with no
+  placeholder box. The freehand draft always reaches the pointer: perfect-freehand runs with `last: true`, so its
+  streamlining does not trail behind mid-stroke.
 - Board text uses `BOARD_FONT_FAMILY` (`canvas/textLayout.ts`), the interface font. The canvas repaints once the
   font has loaded.
+
+## Style panel and colours
+
+The style panel sits above the tool dock while Shapes are selected, and also while a drawing tool is active; then
+it sets the style of the next Shapes. Each palette shows a quick row (the original six colours, so stored Boards and
+tests keep their values) and a "More colours" swatch. That swatch opens a popover with the full palette (12 stroke,
+12 fill plus none, 8 sticky colours), a hex field and the system colour picker. The system picker commits once, when
+it closes. A custom colour not in the quick row is shown on the "More colours" swatch, pressed. Fill is hidden for
+kinds that have none (text, sticky, freehand, arrow); arrows add an Arrowheads choice.

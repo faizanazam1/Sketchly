@@ -3,6 +3,7 @@ import {
   Circle,
   MoveUpRight,
   MousePointer2,
+  Slash,
   Pencil,
   Redo2,
   Square,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react'
 import type { BoardView } from '../canvas/BoardView'
 import { TOOLS, type ToolId } from '../tools/registry'
+import { MORE_SHAPE_ICONS, ShapesMenu, isMoreShape } from './ShapesMenu'
 import './Toolbar.css'
 
 /** The icon for each tool. A tool without an entry here would show no icon, so every tool has one. */
@@ -21,10 +23,12 @@ const TOOL_ICONS: Record<ToolId, LucideIcon> = {
   select: MousePointer2,
   rectangle: Square,
   ellipse: Circle,
+  ...MORE_SHAPE_ICONS,
   freehand: Pencil,
   text: Type,
   sticky: StickyNote,
   arrow: MoveUpRight,
+  line: Slash,
 }
 
 interface ToolbarProps {
@@ -86,6 +90,12 @@ export function Toolbar({ view, keyboard = true, children }: ToolbarProps) {
     <div role="toolbar" aria-label="Board tools" className="tool-bar">
       <div className="tool-bar__group">
         {TOOLS.map((tool) => {
+          // The extra shapes share one button, placed where the first of them would be.
+          if (isMoreShape(tool.id)) {
+            return tool.id === 'diamond' ? (
+              <ShapesMenu key="more-shapes" view={view} toolId={state.toolId} disabled={state.readOnlyReason !== null} />
+            ) : null
+          }
           const Icon = TOOL_ICONS[tool.id]
           return (
             <button

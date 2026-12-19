@@ -1,6 +1,6 @@
 import { mapPoint, boxOfPoints } from '../board/arrows'
 import { isFreehandPoint } from '../board/freehand'
-import type { ArrowShape, Box, FreehandPoint, Point, Shape } from '../board/types'
+import { type ArrowShape, type Box, type FreehandPoint, type GeoKind, isGeoKind, type Point, type Shape } from '../board/types'
 import type { Overlay } from '../tools/types'
 
 /**
@@ -25,8 +25,8 @@ const STROKE_WIDTH_LIMIT = 100
 /** Rounding for coordinates sent in a Preview: hundredths, like stored freehand points. */
 const COORDINATE_SCALE = 100
 
-/** The kinds of box Shape a draft can preview. */
-export type DraftKind = 'rectangle' | 'ellipse'
+/** The kinds of box Shape a draft can preview: every geometric kind. */
+export type DraftKind = GeoKind
 
 /** One Shape's geometry during a move or resize. */
 export interface ShapeGeometry extends Box {
@@ -39,7 +39,7 @@ export type PreviewBody =
   | { readonly kind: 'stroke'; readonly strokeWidth: number; readonly points: readonly FreehandPoint[] }
   /** Shapes being moved or resized: their geometry during the gesture. */
   | { readonly kind: 'shapes'; readonly shapes: readonly ShapeGeometry[] }
-  /** A rectangle or ellipse being drawn. */
+  /** A geometric Shape being drawn: its kind and box. */
   | { readonly kind: 'outline'; readonly shape: DraftKind; readonly box: Box }
   /** An arrow being drawn (`id` null) or one end of an existing arrow being dragged (`id` set). */
   | { readonly kind: 'arrow'; readonly id: string | null; readonly start: Point; readonly end: Point }
@@ -100,7 +100,7 @@ export function parsePreview(value: unknown): Preview | null {
     }
     case 'outline': {
       const { shape, box } = value
-      if (shape !== 'rectangle' && shape !== 'ellipse') return null
+      if (!isGeoKind(shape)) return null
       if (!isBox(box)) return null
       return { kind, seq: seq as number, shape, box: { x: box.x, y: box.y, width: box.width, height: box.height } }
     }
@@ -129,9 +129,9 @@ function roundPoint(point: Point): Point {
 
 /**
  * The Preview body for what a gesture is showing right now, or null when it shows nothing to
- * others (a marquee, a press without a draft). `draftKind` is the tool that is drawing a box.
+ * others (a marquee, a press without a draft).
  */
-export function bodyOfGesture(overlay: Overlay, draftKind: DraftKind | null): PreviewBody | null {
+export function bodyOfGesture(overlay: Overlay): PreviewBody | null {
   if (overlay.stroke) {
     const points = overlay.stroke.points.slice(-PREVIEW_POINT_LIMIT).map(([x, y, p]) => [round(x), round(y), round(p)] as const)
     return { kind: 'stroke', strokeWidth: overlay.stroke.strokeWidth, points }
@@ -148,7 +148,7 @@ export function bodyOfGesture(overlay: Overlay, draftKind: DraftKind | null): Pr
     }
     return { kind: 'shapes', shapes }
   }
-  if (overlay.outline && draftKind) return { kind: 'outline', shape: draftKind, box: roundBox(overlay.outline) }
+  if (overlay.draft) return { kind: 'outline', shape: overlay.draft.kind, box: roundBox(overlay.draft) }
   return null
 }
 

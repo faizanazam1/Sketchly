@@ -7,9 +7,12 @@ import type { FreehandPoint } from '../board/types'
  *
  * Pen pressure drives the thickness when the points carry varied pressure. A stroke with constant
  * pressure (mouse and touch report 0.5) has its pressure simulated from drawing speed instead.
- * `complete` is false while the stroke is still being drawn.
+ *
+ * A stroke still being drawn is outlined exactly like a committed one. In particular its end is the
+ * last input point itself (`last: true`): the streamlined end would trail the pointer by part of each
+ * step, so the ink would lag behind the pen and then jump to it on release.
  */
-export function strokeOutline(points: readonly FreehandPoint[], strokeWidth: number, complete: boolean): [number, number][] {
+export function strokeOutline(points: readonly FreehandPoint[], strokeWidth: number): [number, number][] {
   if (points.length === 0) return []
   const varied = points.some(([, , pressure]) => pressure !== points[0][2])
   return getStroke(
@@ -24,7 +27,7 @@ export function strokeOutline(points: readonly FreehandPoint[], strokeWidth: num
       start: { cap: true, taper: 0 },
       end: { cap: true, taper: 0 },
       simulatePressure: !varied,
-      last: complete,
+      last: true,
     },
   ) as [number, number][]
 }
@@ -56,8 +59,8 @@ export function outlinePathData(
 }
 
 /** The stroke outline as a Path2D, for filling on a Canvas 2D context. */
-export function strokePath(points: readonly FreehandPoint[], strokeWidth: number, complete: boolean): Path2D {
-  const outline = strokeOutline(points, strokeWidth, complete)
+export function strokePath(points: readonly FreehandPoint[], strokeWidth: number): Path2D {
+  const outline = strokeOutline(points, strokeWidth)
   if (outline.length === 0) return new Path2D()
   return new Path2D(outlinePathData(outline))
 }

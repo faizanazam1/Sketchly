@@ -7,8 +7,10 @@ import type { StrokeDraft } from '../tools/types'
 import type { ResolvedPreview } from '../presence/preview'
 import { type CameraState, boardToScreen, screenBoxToBoard } from './Camera'
 import { HANDLE_SIZE, handlePoints } from './handles'
-import { arrowHeadSize, paintArrow, paintShape, paintStroke } from './paint'
-import { textHeightUpperBound } from './textLayout'
+import { paintGrid } from './grid'
+import { type CanvasPalette, canvasPalette } from './palette'
+import { STICKY_SHADOW_REACH, arrowHeadSize, paintArrow, paintShape, paintStroke, roundedRectPath } from './paint'
+import { BOARD_FONT_FAMILY, textHeightUpperBound } from './textLayout'
 
 export { arrowHeadSize } from './paint'
 
@@ -143,11 +145,12 @@ export interface PaintView {
   readonly clip: Box | null
 }
 
-const SELECTION_COLOR = '#4a7bd0'
 /** Gap between a selected Shape and its outline, in CSS pixels. */
 const SELECTION_PADDING = 3
 /** Gap between a highlighted attach target and its outline, in CSS pixels. */
 const HIGHLIGHT_PADDING = 6
+/** Fill of the marquee (the dragged selection box), as a share of the accent colour. */
+const MARQUEE_FILL_ALPHA = 0.08
 /**
  * Extra CSS pixels added when choosing which Shapes to draw, so that anti-aliasing that spills
  * a little past a Shape's painted bounds is still drawn inside a repaint rectangle.
@@ -165,8 +168,9 @@ export function paintedBounds(shape: Shape): Box {
   if (shape.kind === 'arrow') return inflate(shape, arrowHeadSize(shape.strokeWidth) + shape.strokeWidth / 2)
   if (shape.kind === 'text' || shape.kind === 'sticky') {
     // Text wraps and can run past the box's height, so the bounds take the text's upper bound.
+    // A sticky note's soft shadow reaches a few units past its card.
     const height = Math.max(shape.height, textHeightUpperBound(shape.text, shape.width, shape.fontSize))
-    return inflate({ x: shape.x, y: shape.y, width: shape.width, height }, 1)
+    return inflate({ x: shape.x, y: shape.y, width: shape.width, height }, shape.kind === 'sticky' ? STICKY_SHADOW_REACH : 1)
   }
   const half = shape.strokeWidth / 2
   return {
@@ -201,12 +205,14 @@ export function draftBounds(stroke: StrokeDraft): Box | null {
  */
 export class Renderer {
   private readonly context: CanvasRenderingContext2D
+  private readonly palette: CanvasPalette
   private ratio = 1
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const context = canvas.getContext('2d')
     if (!context) throw new Error('Canvas 2D is not available')
     this.context = context
+    this.palette = canvasPalette()
   }
 
   /** Size the backing store to the element's CSS size, scaled for the device pixel ratio. */
@@ -234,6 +240,7 @@ export class Renderer {
     ctx.rect(area.x, area.y, area.width, area.height)
     ctx.clip()
     ctx.clearRect(area.x, area.y, area.width, area.height)
+    paintGrid(ctx, camera, area, ratio)
     ctx.setTransform(ratio * zoom, 0, 0, ratio * zoom, -camera.x * zoom * ratio, -camera.y * zoom * ratio)
 
     const unit = 1 / zoom
@@ -266,7 +273,7 @@ export class Renderer {
     if (scene.arrowDraft) {
       paintArrow(this.context, scene.arrowDraft.start, scene.arrowDraft.end, DEFAULT_STYLE.strokeColor, DEFAULT_STYLE.strokeWidth)
     }
-    if (scene.outline && boxesOverlap(scene.outline, region)) this.drawDashed(scene.outline, unit)
+    if (scene.outline && boxesOverlap(scene.outline, region)) this.drawMarquee(scene.outline, unit)
     // Remote presence last, so it sits above the local overlays. Cursors are drawn in screen space.
     const remotes = scene.remotes ?? []
     for (const remote of remotes) this.drawRemoteSelection(remote, scene.shapes, unit, region)
@@ -367,14 +374,15 @@ export class Renderer {
     ctx.lineWidth = 1
     ctx.fill()
     ctx.stroke()
-    ctx.font = '12px system-ui, sans-serif'
+    ctx.font = `600 11px ${BOARD_FONT_FAMILY}`
     ctx.textBaseline = 'middle'
     const label = remoteLabel(remote)
-    const width = ctx.measureText(label).width + 8
+    const width = ctx.measureText(label).width + 12
     ctx.fillStyle = remote.colour
-    ctx.fillRect(12, 14, width, LABEL_HEIGHT_PX)
+    roundedRectPath(ctx, 12, 14, width, LABEL_HEIGHT_PX, 6)
+    ctx.fill()
     ctx.fillStyle = '#ffffff'
-    ctx.fillText(label, 16, 23)
+    ctx.fillText(label, 18, 14 + LABEL_HEIGHT_PX / 2)
     ctx.restore()
   }
 
@@ -382,8 +390,8 @@ export class Renderer {
   private drawArrowEndHandles(shape: ArrowShape, unit: number): void {
     const ctx = this.context
     ctx.save()
-    ctx.strokeStyle = SELECTION_COLOR
-    ctx.fillStyle = '#ffffff'
+    ctx.strokeStyle = this.palette.accent
+    ctx.fillStyle = this.palette.surface
     ctx.lineWidth = unit
     for (const end of [shape.start, shape.end]) {
       ctx.beginPath()
@@ -399,7 +407,7 @@ export class Renderer {
     const ctx = this.context
     const pad = HIGHLIGHT_PADDING * unit
     ctx.save()
-    ctx.strokeStyle = SELECTION_COLOR
+    ctx.strokeStyle = this.palette.accent
     ctx.lineWidth = 2 * unit
     ctx.strokeRect(shape.x - pad, shape.y - pad, shape.width + pad * 2, shape.height + pad * 2)
     ctx.restore()
@@ -409,7 +417,7 @@ export class Renderer {
     const ctx = this.context
     const pad = SELECTION_PADDING * unit
     ctx.save()
-    ctx.strokeStyle = SELECTION_COLOR
+    ctx.strokeStyle = this.palette.accent
     ctx.lineWidth = unit
     ctx.strokeRect(shape.x - pad, shape.y - pad, shape.width + pad * 2, shape.height + pad * 2)
     ctx.restore()
@@ -418,10 +426,10 @@ export class Renderer {
   private drawHandles(bounds: Box, unit: number): void {
     const ctx = this.context
     ctx.save()
-    ctx.strokeStyle = SELECTION_COLOR
+    ctx.strokeStyle = this.palette.accent
     ctx.lineWidth = unit
     ctx.strokeRect(bounds.x, bounds.y, bounds.width, bounds.height)
-    ctx.fillStyle = '#ffffff'
+    ctx.fillStyle = this.palette.surface
     const size = HANDLE_SIZE * unit
     const half = size / 2
     for (const point of Object.values(handlePoints(bounds))) {
@@ -431,11 +439,13 @@ export class Renderer {
     ctx.restore()
   }
 
-  private drawDashed(box: Box, unit: number): void {
+  /** The marquee: a 1 px accent stroke over a faint accent fill. */
+  private drawMarquee(box: Box, unit: number): void {
     const ctx = this.context
     ctx.save()
-    ctx.setLineDash([6 * unit, 4 * unit])
-    ctx.strokeStyle = SELECTION_COLOR
+    ctx.fillStyle = withAlpha(this.palette.accent, MARQUEE_FILL_ALPHA)
+    ctx.fillRect(box.x, box.y, box.width, box.height)
+    ctx.strokeStyle = this.palette.accent
     ctx.lineWidth = unit
     ctx.strokeRect(box.x, box.y, box.width, box.height)
     ctx.restore()
@@ -449,4 +459,12 @@ export function snapToDevicePixels(box: Box, ratio: number): Box {
   const right = Math.ceil((box.x + box.width) * ratio) / ratio
   const bottom = Math.ceil((box.y + box.height) * ratio) / ratio
   return { x: left, y: top, width: right - left, height: bottom - top }
+}
+
+/** An `#rrggbb` colour with an alpha, as `rgb()`/`rgba()` for the canvas. */
+function withAlpha(hex: string, alpha: number): string {
+  const match = /^#([0-9a-f]{6})$/i.exec(hex)
+  if (!match) return hex
+  const value = parseInt(match[1], 16)
+  return `rgba(${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}, ${alpha})`
 }

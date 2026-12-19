@@ -1,0 +1,69 @@
+/*
+ * The Owner link card: shown once after a Board is created. It floats at the bottom right of the page, like a
+ * toast, without a backdrop, so the Board underneath stays usable while it is open.
+ */
+.owner-link-dialog {
+  position: fixed;
+  right: var(--space-5);
+  bottom: var(--space-5);
+  z-index: 20;
+  width: min(400px, calc(100vw - 2 * var(--space-4)));
+  border: 1px solid var(--color-border);
+  max-height: calc(100vh - 2 * var(--space-4));
+  overflow-y: auto;
+  padding: var(--space-5);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-popover);
+  animation: owner-link-in calc(var(--duration) * 2) ease-out;
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  line-height: 1.45;
+}
+
+.owner-link-dialog h2 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-lg);
+}
+
+.owner-link-dialog p {
+  margin: 0 0 var(--space-3);
+  color: var(--color-text-muted);
+}
+
+.owner-link-dialog__value {
+  width: 100%;
+  margin: 0;
+  text-overflow: ellipsis;
+}
+
+.owner-link-dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.owner-link-dialog__status {
+  margin-right: auto;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+@keyframes owner-link-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (max-width: 719px) {
+  .owner-link-dialog {
+    right: var(--space-2);
+    bottom: var(--space-2);
+    width: calc(100vw - 2 * var(--space-2));
+  }
+}

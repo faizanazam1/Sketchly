@@ -1,0 +1,237 @@
+/*
+ * Base look: a light reset, one sans-serif family everywhere, and the shared controls. Components add
+ * their own layout in their own CSS files and use these classes for buttons.
+ */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  line-height: 1.45;
+  color: var(--color-text);
+  background: var(--color-bg);
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: 'cv11', 'ss01';
+}
+
+main {
+  padding: var(--space-4);
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--color-text);
+}
+
+h1 {
+  font-size: var(--text-xl);
+}
+
+h2 {
+  font-size: var(--text-lg);
+}
+
+a {
+  color: var(--color-accent);
+  text-underline-offset: 2px;
+}
+
+label {
+  color: var(--color-text);
+}
+
+/*
+ * Buttons: one look for every button; the variants below change only colour. A secondary button is a white
+ * surface with a hairline border and a faint shadow, so it reads as pressable without shouting.
+ */
+button {
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.005em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--color-text);
+  cursor: pointer;
+  transition:
+    background-color var(--duration) ease,
+    border-color var(--duration) ease,
+    box-shadow var(--duration) ease,
+    color var(--duration) ease;
+}
+
+button:hover:not(:disabled) {
+  background: var(--color-surface-muted);
+  border-color: var(--color-border-strong);
+}
+
+button:active:not(:disabled) {
+  background: var(--color-border);
+}
+
+button:disabled {
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* Pressed toggles (the chosen size, the active tool) use the accent soft colour. */
+button[aria-pressed='true'] {
+  background: var(--color-accent-soft);
+  border-color: color-mix(in srgb, var(--color-accent) 40%, var(--color-border));
+  color: var(--color-accent);
+}
+
+.button-primary {
+  background: var(--gradient-accent);
+  border-color: transparent;
+  box-shadow:
+    var(--shadow-sm),
+    inset 0 1px 0 rgb(255 255 255 / 0.12);
+  color: #ffffff;
+}
+
+.button-primary:hover:not(:disabled) {
+  background: var(--gradient-accent-hover);
+  border-color: transparent;
+}
+
+.button-primary:active:not(:disabled) {
+  background: var(--gradient-accent-hover);
+  filter: brightness(0.92);
+}
+
+.button-danger {
+  border-color: color-mix(in srgb, var(--color-danger) 45%, var(--color-border));
+  color: var(--color-danger);
+}
+
+.button-danger:hover:not(:disabled) {
+  border-color: var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 7%, var(--color-surface));
+}
+
+.button-danger:active:not(:disabled) {
+  background: color-mix(in srgb, var(--color-danger) 14%, var(--color-surface));
+}
+
+.button-ghost {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.button-ghost:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--color-surface-muted);
+}
+
+/* Text fields, selects and checkboxes. Form controls take the page font, never the browser default. */
+input,
+select,
+textarea {
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  color: var(--color-text);
+}
+
+input:not([type='checkbox']):not([type='radio']),
+select {
+  min-height: var(--control-height);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  transition:
+    border-color var(--duration) ease,
+    box-shadow var(--duration) ease;
+}
+
+textarea {
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+
+input:not([type='checkbox']):not([type='radio']):hover:not(:disabled),
+select:hover:not(:disabled) {
+  border-color: var(--color-border-strong);
+}
+
+input:disabled,
+select:disabled,
+textarea:disabled {
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+}
+
+input[readonly] {
+  background: var(--color-surface-muted);
+}
+
+input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--color-accent);
+  cursor: pointer;
+}
+
+input[type='checkbox']:disabled {
+  cursor: not-allowed;
+}
+
+/* Keyboard focus is always visible: a 2px accent outline, offset from the control. */
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* Text fields show focus as an accent border with a soft ring, the way most modern forms do. */
+input:not([type='checkbox']):not([type='radio']):focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: none;
+  border-color: var(--color-accent);
+  box-shadow: var(--focus-ring);
+}
+
+/* The final step of a destructive action (confirming a delete) is a solid danger button. */
+.button-danger--solid {
+  border-color: var(--color-danger);
+  background: var(--color-danger);
+  color: #ffffff;
+}
+
+.button-danger--solid:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--color-danger) 85%, #000);
+  background: color-mix(in srgb, var(--color-danger) 85%, #000);
+}
+
+.button-danger--solid:active:not(:disabled) {
+  background: color-mix(in srgb, var(--color-danger) 75%, #000);
+}

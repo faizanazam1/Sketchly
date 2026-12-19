@@ -1,0 +1,67 @@
+/*
+ * The tool bar: one row of icon buttons, with dividers between the groups. It is 44 px tall and scrolls
+ * sideways rather than wrapping, so it stays one line on a phone. Its children (the Board's style controls
+ * and Export) sit in the same row.
+ */
+.tool-bar {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  height: 44px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 var(--space-1);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+}
+
+.tool-bar > * {
+  flex: none;
+}
+
+.tool-bar__group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.tool-bar__divider {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 6px;
+  background: var(--color-border);
+}
+
+/*
+ * Icon-only buttons are ghosts: no border, no background and no shadow at rest. Hover shows the muted surface;
+ * the active tool (pressed) is a solid accent tile with a white icon. Disabled keeps the base muted look.
+ */
+.tool-button {
+  width: var(--control-height);
+  min-width: var(--control-height);
+  padding: 0;
+  border-color: transparent;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--color-text);
+}
+
+.tool-button:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--color-surface-muted);
+}
+
+.tool-button[aria-pressed='true'],
+.tool-button[aria-pressed='true']:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--gradient-accent);
+  box-shadow:
+    0 2px 6px -1px rgb(14 116 144 / 0.35),
+    inset 0 1px 0 rgb(255 255 255 / 0.18);
+  color: #ffffff;
+}

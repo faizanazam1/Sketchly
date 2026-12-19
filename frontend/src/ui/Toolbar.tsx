@@ -1,6 +1,31 @@
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore, type ReactNode } from 'react'
+import {
+  Circle,
+  MoveUpRight,
+  MousePointer2,
+  Pencil,
+  Redo2,
+  Square,
+  StickyNote,
+  Trash2,
+  Type,
+  Undo2,
+  type LucideIcon,
+} from 'lucide-react'
 import type { BoardView } from '../canvas/BoardView'
-import { TOOLS } from '../tools/registry'
+import { TOOLS, type ToolId } from '../tools/registry'
+import './Toolbar.css'
+
+/** The icon for each tool. A tool without an entry here would show no icon, so every tool has one. */
+const TOOL_ICONS: Record<ToolId, LucideIcon> = {
+  select: MousePointer2,
+  rectangle: Square,
+  ellipse: Circle,
+  freehand: Pencil,
+  text: Type,
+  sticky: StickyNote,
+  arrow: MoveUpRight,
+}
 
 interface ToolbarProps {
   readonly view: BoardView
@@ -9,13 +34,16 @@ interface ToolbarProps {
    * one toolbar per Participant and passes true only for the focused one.
    */
   readonly keyboard?: boolean
+  /** Controls placed after Delete, in the same scrolling row (the Board's style controls and Export). */
+  readonly children?: ReactNode
 }
 
 /**
  * Tool buttons, undo, redo and delete, plus the keyboard shortcuts for them. The tools come from
- * the registry, so a new tool appears here with no changes to this component.
+ * the registry, so a new tool appears here with no changes to this component. The buttons are icons:
+ * each keeps its name as its accessible name, and shows the name and shortcut as a tooltip.
  */
-export function Toolbar({ view, keyboard = true }: ToolbarProps) {
+export function Toolbar({ view, keyboard = true, children }: ToolbarProps) {
   const state = useSyncExternalStore(view.subscribe, view.getState)
 
   useEffect(() => {
@@ -55,45 +83,64 @@ export function Toolbar({ view, keyboard = true }: ToolbarProps) {
   }, [view, keyboard])
 
   return (
-    <div role="toolbar" aria-label="Board tools" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, margin: '8px 0' }}>
-      {TOOLS.map((tool) => (
+    <div role="toolbar" aria-label="Board tools" className="tool-bar">
+      <div className="tool-bar__group">
+        {TOOLS.map((tool) => {
+          const Icon = TOOL_ICONS[tool.id]
+          return (
+            <button
+              key={tool.id}
+              type="button"
+              className="tool-button"
+              data-testid={`tool-${tool.id}`}
+              aria-label={tool.label}
+              aria-pressed={state.toolId === tool.id}
+              title={`${tool.label} (${tool.shortcut.toUpperCase()})`}
+              disabled={state.readOnlyReason !== null && tool.id !== 'select'}
+              onClick={() => view.chooseTool(tool.id)}
+            >
+              <Icon size={18} strokeWidth={1.75} />
+            </button>
+          )
+        })}
+      </div>
+      <span className="tool-bar__divider" aria-hidden="true" />
+      <div className="tool-bar__group">
         <button
-          key={tool.id}
           type="button"
-          data-testid={`tool-${tool.id}`}
-          aria-pressed={state.toolId === tool.id}
-          title={`${tool.label} (${tool.shortcut.toUpperCase()})`}
-          disabled={state.readOnlyReason !== null && tool.id !== 'select'}
-          onClick={() => view.chooseTool(tool.id)}
-          style={state.toolId === tool.id ? { fontWeight: 'bold', outline: '2px solid #4a7bd0' } : undefined}
+          className="tool-button"
+          data-testid="undo"
+          aria-label="Undo"
+          title="Undo (Ctrl+Z)"
+          disabled={!state.canUndo || state.readOnlyReason !== null}
+          onClick={() => view.undo()}
         >
-          {tool.label}
+          <Undo2 size={18} strokeWidth={1.75} />
         </button>
-      ))}
-      <button
-        type="button"
-        data-testid="undo"
-        disabled={!state.canUndo || state.readOnlyReason !== null}
-        onClick={() => view.undo()}
-      >
-        Undo
-      </button>
-      <button
-        type="button"
-        data-testid="redo"
-        disabled={!state.canRedo || state.readOnlyReason !== null}
-        onClick={() => view.redo()}
-      >
-        Redo
-      </button>
-      <button
-        type="button"
-        data-testid="delete"
-        disabled={state.selectedCount === 0 || state.readOnlyReason !== null}
-        onClick={() => view.deleteSelection()}
-      >
-        Delete
-      </button>
+        <button
+          type="button"
+          className="tool-button"
+          data-testid="redo"
+          aria-label="Redo"
+          title="Redo (Ctrl+Shift+Z)"
+          disabled={!state.canRedo || state.readOnlyReason !== null}
+          onClick={() => view.redo()}
+        >
+          <Redo2 size={18} strokeWidth={1.75} />
+        </button>
+        <button
+          type="button"
+          className="tool-button"
+          data-testid="delete"
+          aria-label="Delete"
+          title="Delete (Del)"
+          disabled={state.selectedCount === 0 || state.readOnlyReason !== null}
+          onClick={() => view.deleteSelection()}
+        >
+          <Trash2 size={18} strokeWidth={1.75} />
+        </button>
+      </div>
+      {children}
     </div>
   )
 }

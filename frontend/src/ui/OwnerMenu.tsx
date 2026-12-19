@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { ChevronDown } from 'lucide-react'
 import {
   deleteBoard,
   getOwnerBoard,
@@ -12,6 +13,8 @@ import {
 import type { SessionInfo } from '../sync/messages'
 import * as localCopy from '../sync/localCopy'
 import { copyText } from './CopyLinks'
+import { Modal } from './Modal'
+import './OwnerMenu.css'
 
 /** A link the Owner replaced, with its new address. Shown until the Board page changes. */
 export interface LinkReplacement {
@@ -140,88 +143,115 @@ export function OwnerMenu({ secret, session, locked, replacement, onLinkReplaced
   }
 
   return (
-    <div role="group" aria-label="Owner menu" data-testid="owner-menu" style={{ position: 'relative' }}>
+    <div role="group" aria-label="Owner menu" data-testid="owner-menu" className="owner-menu">
       <button
         type="button"
         data-testid="owner-menu-toggle"
+        className="owner-menu__toggle"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
-        Owner{locked ? ' (locked)' : ''} {open ? '▴' : '▾'}
+        Owner{locked ? ' (locked)' : ''}
+        <ChevronDown size={16} strokeWidth={1.75} className="owner-menu__chevron" />
       </button>
       {open && (
         <div className="owner-menu__panel" data-testid="owner-menu-panel">
-          <button type="button" data-testid="owner-lock-toggle" disabled={busy} onClick={() => void toggleLock()}>
-            {locked ? 'Unlock Board' : 'Lock Board'}
-          </button>
-          <button type="button" data-testid="copy-owner-link" onClick={() => void copyOwnerLink()}>
-            Copy Owner link
-          </button>
-          <button type="button" data-testid="replace-edit-link" disabled={busy} onClick={() => void replace('edit')}>
-            Replace Edit link
-          </button>
-          <button type="button" data-testid="replace-view-link" disabled={busy} onClick={() => void replace('view')}>
-            Replace View link
-          </button>
-          <ExpiryControl
-            link="edit"
-            expiresAt={settings?.editExpiresAt ?? null}
-            loaded={settings !== null}
-            disabled={busy}
-            onChange={(days) => void changeExpiry('edit', days)}
-          />
-          <ExpiryControl
-            link="view"
-            expiresAt={settings?.viewExpiresAt ?? null}
-            loaded={settings !== null}
-            disabled={busy}
-            onChange={(days) => void changeExpiry('view', days)}
-          />
-          <button type="button" data-testid="delete-board" disabled={busy} onClick={() => setConfirmingDelete(true)}>
-            Delete Board
-          </button>
-          <button type="button" data-testid="owner-menu-close" onClick={() => setOpen(false)}>
-            Close
-          </button>
-          <span role="status" data-testid="owner-menu-status">
-            {status}
-          </span>
-          {replacement !== null && (
-            <div
-              role="group"
-              aria-label="Replaced link"
-              data-testid="replaced-link"
-              style={{ display: 'flex', gap: 8, alignItems: 'center', width: '100%' }}
-            >
-              <span>New {LINK_LABEL[replacement.link]} link:</span>
-              <input
-                readOnly
-                aria-label="New link"
-                data-testid="replaced-link-value"
-                value={replacement.url}
-                onFocus={(event) => event.currentTarget.select()}
-                style={{ flex: 1, minWidth: 0, maxWidth: 640 }}
-              />
-              <button type="button" data-testid="replaced-link-copy" onClick={() => void copyReplacement()}>
-                Copy new link
+          <section className="owner-menu__section" aria-labelledby="owner-menu-board">
+            <h3 id="owner-menu-board" className="owner-menu__heading">
+              Board
+            </h3>
+            <div className="owner-menu__row">
+              <span className="owner-menu__muted">{locked ? 'Locked: editing is off' : 'Open to editors'}</span>
+              <button type="button" data-testid="owner-lock-toggle" disabled={busy} onClick={() => void toggleLock()}>
+                {locked ? 'Unlock Board' : 'Lock Board'}
               </button>
             </div>
-          )}
+          </section>
+
+          <section className="owner-menu__section" aria-labelledby="owner-menu-links">
+            <h3 id="owner-menu-links" className="owner-menu__heading">
+              Links
+            </h3>
+            <button type="button" data-testid="copy-owner-link" onClick={() => void copyOwnerLink()}>
+              Copy Owner link
+            </button>
+            {replacement !== null && (
+              <div
+                role="group"
+                aria-label="Replaced link"
+                data-testid="replaced-link"
+                className="owner-menu__replaced"
+              >
+                <span className="owner-menu__muted">New {LINK_LABEL[replacement.link]} link:</span>
+                <input
+                  readOnly
+                  aria-label="New link"
+                  data-testid="replaced-link-value"
+                  value={replacement.url}
+                  onFocus={(event) => event.currentTarget.select()}
+                  className="owner-menu__replaced-input"
+                />
+                <button type="button" data-testid="replaced-link-copy" onClick={() => void copyReplacement()}>
+                  Copy new link
+                </button>
+              </div>
+            )}
+            <LinkRow
+              link="edit"
+              expiresAt={settings?.editExpiresAt ?? null}
+              loaded={settings !== null}
+              busy={busy}
+              onReplace={() => void replace('edit')}
+              onExpiry={(days) => void changeExpiry('edit', days)}
+            />
+            <LinkRow
+              link="view"
+              expiresAt={settings?.viewExpiresAt ?? null}
+              loaded={settings !== null}
+              busy={busy}
+              onReplace={() => void replace('view')}
+              onExpiry={(days) => void changeExpiry('view', days)}
+            />
+          </section>
+
+          <section className="owner-menu__section owner-menu__danger" aria-labelledby="owner-menu-danger">
+            <h3 id="owner-menu-danger" className="owner-menu__heading">
+              Danger zone
+            </h3>
+            <button
+              type="button"
+              className="button-danger"
+              data-testid="delete-board"
+              disabled={busy}
+              onClick={() => setConfirmingDelete(true)}
+            >
+              Delete Board
+            </button>
+          </section>
+
+          <div className="owner-menu__footer">
+            <span role="status" data-testid="owner-menu-status" className="owner-menu__status">
+              {status}
+            </span>
+            <button type="button" className="button-ghost" data-testid="owner-menu-close" onClick={() => setOpen(false)}>
+              Close
+            </button>
+          </div>
           {confirmingDelete && (
-            <section role="dialog" aria-labelledby="delete-board-title" data-testid="delete-dialog" style={{ width: '100%' }}>
-              <h2 id="delete-board-title" style={{ fontSize: 16, margin: '4px 0' }}>
-                Delete this Board?
-              </h2>
-              <p style={{ margin: '4px 0' }}>
+            <Modal titleId="delete-board-title" testId="delete-dialog" onClose={() => setConfirmingDelete(false)}>
+              <h2 id="delete-board-title">Delete this Board?</h2>
+              <p>
                 Everything on the Board is removed for good, and everyone using it is disconnected. This cannot be undone.
               </p>
-              <button type="button" data-testid="delete-confirm" disabled={busy} onClick={() => void deleteThisBoard()}>
-                Delete Board
-              </button>{' '}
-              <button type="button" data-testid="delete-cancel" onClick={() => setConfirmingDelete(false)}>
-                Cancel
-              </button>
-            </section>
+              <div className="modal__actions">
+                <button type="button" data-autofocus data-testid="delete-cancel" onClick={() => setConfirmingDelete(false)}>
+                  Cancel
+                </button>
+                <button type="button" className="button-danger button-danger--solid" data-testid="delete-confirm" disabled={busy} onClick={() => void deleteThisBoard()}>
+                  Delete Board
+                </button>
+              </div>
+            </Modal>
           )}
         </div>
       )}
@@ -229,44 +259,59 @@ export function OwnerMenu({ secret, session, locked, replacement, onLinkReplaced
   )
 }
 
-interface ExpiryControlProps {
+interface LinkRowProps {
   readonly link: ReplaceableLink
   readonly expiresAt: string | null
   readonly loaded: boolean
-  readonly disabled: boolean
-  readonly onChange: (days: ExpiryDays) => void
+  readonly busy: boolean
+  readonly onReplace: () => void
+  readonly onExpiry: (days: ExpiryDays) => void
 }
 
-/** The current expiry of one link, and a choice of never, 1, 7 or 30 days. */
-function ExpiryControl({ link, expiresAt, loaded, disabled, onChange }: ExpiryControlProps) {
+/** One offered link: replace it, and see and change when it expires. */
+function LinkRow({ link, expiresAt, loaded, busy, onReplace, onExpiry }: LinkRowProps) {
   const current = !loaded
     ? ''
     : expiresAt === null
       ? 'Never expires'
       : `Expires ${new Date(expiresAt).toLocaleString()}`
   return (
-    <span data-testid={`expiry-${link}`} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-      <span>{LINK_LABEL[link]} link:</span>
-      <span data-testid={`expiry-${link}-current`}>{current}</span>
-      <select
-        aria-label={`${LINK_LABEL[link]} link expiry`}
-        data-testid={`expiry-${link}-select`}
-        value=""
-        disabled={disabled || !loaded}
-        onChange={(event) => {
-          const days = parseExpiry(event.currentTarget.value)
-          if (days !== undefined) onChange(days)
-        }}
-      >
-        <option value="" disabled>
-          Change expiry…
-        </option>
-        <option value="never">Never</option>
-        <option value="1">1 day</option>
-        <option value="7">7 days</option>
-        <option value="30">30 days</option>
-      </select>
-    </span>
+    <div className="owner-menu__link" data-testid={`expiry-${link}`}>
+      <div className="owner-menu__row">
+        <span className="owner-menu__link-name">{LINK_LABEL[link]} link</span>
+        <button
+          type="button"
+          data-testid={`replace-${link}-link`}
+          disabled={busy}
+          onClick={onReplace}
+        >
+          Replace {LINK_LABEL[link]} link
+        </button>
+      </div>
+      <div className="owner-menu__row">
+        <span className="owner-menu__muted" data-testid={`expiry-${link}-current`}>
+          {current}
+        </span>
+        <select
+          aria-label={`${LINK_LABEL[link]} link expiry`}
+          data-testid={`expiry-${link}-select`}
+          value=""
+          disabled={busy || !loaded}
+          onChange={(event) => {
+            const days = parseExpiry(event.currentTarget.value)
+            if (days !== undefined) onExpiry(days)
+          }}
+        >
+          <option value="" disabled>
+            Change expiry…
+          </option>
+          <option value="never">Never</option>
+          <option value="1">1 day</option>
+          <option value="7">7 days</option>
+          <option value="30">30 days</option>
+        </select>
+      </div>
+    </div>
   )
 }
 

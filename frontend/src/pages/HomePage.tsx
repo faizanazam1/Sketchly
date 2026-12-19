@@ -4,6 +4,10 @@ import { createBoard, CreateBoardError } from '../api'
 import { apiBaseUrl } from '../config'
 import { fetchHealth, type HealthStatus } from '../health'
 import * as localCopy from '../sync/localCopy'
+import { Notice } from '../ui/Notice'
+import { Plus } from 'lucide-react'
+import { Brand } from '../ui/Brand'
+import './HomePage.css'
 
 const STATUS_TEXT: Record<HealthStatus, string> = {
   checking: 'Checking backend...',
@@ -54,21 +58,33 @@ export default function HomePage() {
   }
 
   return (
-    <main>
-      <h1>Sketchly</h1>
-      <p data-testid="backend-status" data-status={health}>
-        {STATUS_TEXT[health]}
-      </p>
-      <button type="button" onClick={handleCreate} disabled={creating}>
-        Create Board
-      </button>
-      {error && (
-        <p role="alert" data-testid="create-error" data-storage-full={error.storageFull}>
-          {error.text}
+    <main className="home">
+      <div className="home__hero">
+        <h1 className="home__title">
+          <Brand size="large" />
+        </h1>
+        <p className="home__lede">A shared whiteboard. Draw together in real time, even offline.</p>
+        <div className="home__actions">
+          <button type="button" className="button-primary home__create" onClick={handleCreate} disabled={creating}>
+            <Plus size={18} strokeWidth={2} aria-hidden="true" />
+            Create Board
+          </button>
+          <Link to="/lab" className="home__secondary">
+            Conflict lab
+          </Link>
+        </div>
+        {error && (
+          <Notice variant="danger" role="alert" data-testid="create-error" data-storage-full={error.storageFull}>
+            {error.text}
+          </Notice>
+        )}
+        <p className="home__lab">
+          The Conflict lab shows simulated Participants on a simulated network, no Board or server needed.
         </p>
-      )}
-      <p>
-        <Link to="/lab">Conflict lab</Link>: simulated Participants and a simulated network, no Board or server needed.
+      </div>
+      <p className="home__status" data-testid="backend-status" data-status={health}>
+        <span className={`home__dot home__dot--${health}`} aria-hidden="true" />
+        {STATUS_TEXT[health]}
       </p>
     </main>
   )

@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import './presence.css'
+import { Modal } from '../ui/Modal'
+import { Notice } from '../ui/Notice'
 import { MAX_NAME_LENGTH, normaliseName } from './identity'
 
 interface NameDialogProps {
@@ -27,40 +29,38 @@ export function NameDialog({ title, initialName = '', submitLabel, onSubmit, onC
   }
 
   return (
-    <div className="name-dialog-backdrop">
-      <div className="name-dialog" role="dialog" aria-modal="true" aria-labelledby="name-dialog-title">
-        <form onSubmit={submit}>
-          <h2 id="name-dialog-title">{title}</h2>
-          <label>
-            Display name
-            <input
-              data-testid="name-input"
-              value={value}
-              maxLength={MAX_NAME_LENGTH}
-              autoFocus
-              onChange={(event) => {
-                setValue(event.target.value)
-                setInvalid(false)
-              }}
-            />
-          </label>
-          {invalid && (
-            <p className="name-dialog__error" role="alert">
-              Enter a name of up to {MAX_NAME_LENGTH} characters.
-            </p>
-          )}
-          <div className="name-dialog__actions">
-            {onCancel && (
-              <button type="button" onClick={onCancel}>
-                Cancel
-              </button>
-            )}
-            <button type="submit" data-testid="name-save">
-              {submitLabel}
+    <Modal titleId="name-dialog-title" onClose={onCancel}>
+      <form onSubmit={submit} className="name-dialog">
+        <h2 id="name-dialog-title">{title}</h2>
+        <label className="name-dialog__field">
+          Display name
+          <input
+            data-testid="name-input"
+            value={value}
+            maxLength={MAX_NAME_LENGTH}
+            autoFocus
+            onChange={(event) => {
+              setValue(event.target.value)
+              setInvalid(false)
+            }}
+          />
+        </label>
+        {invalid && (
+          <Notice variant="danger" role="alert" className="name-dialog__error">
+            Enter a name of up to {MAX_NAME_LENGTH} characters.
+          </Notice>
+        )}
+        <div className="modal__actions">
+          {onCancel && (
+            <button type="button" className="button-ghost" onClick={onCancel}>
+              Cancel
             </button>
-          </div>
-        </form>
-      </div>
-    </div>
+          )}
+          <button type="submit" className="button-primary" data-testid="name-save">
+            {submitLabel}
+          </button>
+        </div>
+      </form>
+    </Modal>
   )
 }

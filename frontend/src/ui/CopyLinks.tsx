@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
+import { Check, Eye, Link } from 'lucide-react'
 import type { SessionInfo } from '../sync/messages'
 import * as localCopy from '../sync/localCopy'
+import './CopyLinks.css'
 
 interface CopyLinksProps {
   /** The link secret this tab opened the Board with. */
@@ -22,6 +24,14 @@ interface CopyLinksProps {
 export function CopyLinks({ secret, session, role, revision = null }: CopyLinksProps) {
   const [known, setKnown] = useState<localCopy.KnownLinks>({})
   const [status, setStatus] = useState('')
+  // The link whose copy just succeeded: its icon shows a check for a moment.
+  const [copied, setCopied] = useState<'edit' | 'view' | null>(null)
+
+  useEffect(() => {
+    if (copied === null) return
+    const timer = window.setTimeout(() => setCopied(null), COPIED_MS)
+    return () => window.clearTimeout(timer)
+  }, [copied])
 
   useEffect(() => {
     let cancelled = false
@@ -41,29 +51,55 @@ export function CopyLinks({ secret, session, role, revision = null }: CopyLinksP
 
   if (editSecret === undefined && viewSecret === undefined) return null
 
-  const copy = async (label: string, linkSecret: string) => {
+  const copy = async (kind: 'edit' | 'view', label: string, linkSecret: string) => {
     const ok = await copyText(linkUrl(linkSecret))
     setStatus(ok ? `${label} copied` : 'Copying failed; the link is in the address bar of its own tab')
+    if (ok) setCopied(kind)
   }
 
   return (
-    <div role="group" aria-label="Copy links" data-testid="copy-links" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+    <div role="group" aria-label="Copy links" data-testid="copy-links" className="copy-links">
       {editSecret !== undefined && (
-        <button type="button" data-testid="copy-edit-link" onClick={() => void copy('Edit link', editSecret)}>
-          Copy Edit link
+        <button
+          type="button"
+          data-testid="copy-edit-link"
+          aria-label="Copy Edit link"
+          title="Copy Edit link"
+          onClick={() => void copy('edit', 'Edit link', editSecret)}
+        >
+          {copied === 'edit' ? (
+            <Check size={18} strokeWidth={1.75} className="copy-links__check" />
+          ) : (
+            <Link size={18} strokeWidth={1.75} />
+          )}
+          <span className="copy-links__label">Copy Edit link</span>
         </button>
       )}
       {viewSecret !== undefined && (
-        <button type="button" data-testid="copy-view-link" onClick={() => void copy('View link', viewSecret)}>
-          Copy View link
+        <button
+          type="button"
+          data-testid="copy-view-link"
+          aria-label="Copy View link"
+          title="Copy View link"
+          onClick={() => void copy('view', 'View link', viewSecret)}
+        >
+          {copied === 'view' ? (
+            <Check size={18} strokeWidth={1.75} className="copy-links__check" />
+          ) : (
+            <Eye size={18} strokeWidth={1.75} />
+          )}
+          <span className="copy-links__label">Copy View link</span>
         </button>
       )}
-      <span role="status" data-testid="copy-status">
+      <span role="status" data-testid="copy-status" className="copy-links__status">
         {status}
       </span>
     </div>
   )
 }
+
+/** How long the copied check stays on a link button. */
+const COPIED_MS = 1500
 
 /** The page address for a link secret. The secret stays in the fragment, so it never reaches a server. */
 function linkUrl(secret: string): string {

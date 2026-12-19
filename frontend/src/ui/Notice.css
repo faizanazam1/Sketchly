@@ -1,0 +1,65 @@
+/*
+ * Notices: one inline style for the Board page and the pages around it. Each variant tints a 1px border and
+ * a soft background from its status colour, so the message reads without shouting.
+ */
+.notice {
+  --notice-colour: var(--color-accent);
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  max-width: min(560px, 100%);
+  padding: 10px var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--notice-colour) 22%, var(--color-border));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--notice-colour) 5%, var(--color-surface));
+  box-shadow: var(--shadow-md);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  line-height: 1.4;
+  pointer-events: auto;
+}
+
+.notice--info {
+  --notice-colour: var(--color-accent);
+}
+
+.notice--warning {
+  --notice-colour: var(--color-warning);
+}
+
+.notice--danger {
+  --notice-colour: var(--color-danger);
+}
+
+.notice__icon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--notice-colour);
+}
+
+.notice__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+
+.notice__message {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.notice__message > p {
+  margin: 0;
+}
+
+.notice__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}

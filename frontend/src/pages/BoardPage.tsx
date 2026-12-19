@@ -1,5 +1,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Lock } from 'lucide-react'
+import { Brand } from '../ui/Brand'
 import type { Awareness } from 'y-protocols/awareness'
 import { BoardView, type RedrawStats } from '../canvas/BoardView'
 import type { CameraState } from '../canvas/Camera'
@@ -19,6 +21,7 @@ import ConnectionBanner from '../sync/ConnectionBanner'
 import { disconnectMessage } from '../sync/disconnect'
 import { useBoardConnection } from '../sync/useBoardConnection'
 import { MyVersionDownloads, RefusedNotice } from '../ui/MyVersion'
+import { Notice } from '../ui/Notice'
 import BoardFullScreen from './BoardFullScreen'
 import './boardChrome.css'
 import NotFoundPage from './NotFoundPage'
@@ -135,17 +138,18 @@ function BoardSession({ secret, links, replacement, onLinkReplaced }: BoardSessi
         />
       )}
       {connection.disconnect && (
-        <>
-          <p role="alert" data-testid="disconnect-notice" className="board-notice">
-            {disconnectMessage(connection.disconnect)}
-          </p>
-          <MyVersionDownloads board={connection.board} />
-        </>
+        <Notice
+          role="alert"
+          variant="warning"
+          actions={<MyVersionDownloads board={connection.board} />}
+        >
+          <span data-testid="disconnect-notice">{disconnectMessage(connection.disconnect)}</span>
+        </Notice>
       )}
       {connection.locked && (
-        <p data-testid="locked-indicator" className="board-notice">
+        <Notice variant="info" icon={Lock} data-testid="locked-indicator">
           Locked
-        </p>
+        </Notice>
       )}
     </>
   )
@@ -153,28 +157,33 @@ function BoardSession({ secret, links, replacement, onLinkReplaced }: BoardSessi
   return (
     <main className="board-page">
       {/*
-        The bar has a fixed height: what appears in it after connect (the status, the Copy links, the Owner
+        The header has a fixed height: what appears in it after connect (the status, the Copy links, the Owner
         menu) never moves the canvas. The Owner menu opens as a panel over the canvas instead.
       */}
-      <div className="board-bar" data-testid="board-bar">
+      <header className="board-header" data-testid="board-bar">
+        <Link to="/" className="board-header__home" aria-label="Sketchly home">
+          <Brand />
+        </Link>
         {connection.disconnect === null && connection.refusal === null && (
           <ConnectionBanner status={connection.status} />
         )}
-        <CopyLinks
-          secret={secret}
-          session={connection.session}
-          role={connection.role}
-          revision={replacement?.secret ?? null}
-        />
-        <OwnerMenu
-          secret={secret}
-          session={connection.session}
-          locked={connection.locked}
-          replacement={replacement}
-          onLinkReplaced={onLinkReplaced}
-          onDeleted={() => setDeleted(true)}
-        />
-      </div>
+        <div className="board-header__actions">
+          <CopyLinks
+            secret={secret}
+            session={connection.session}
+            role={connection.role}
+            revision={replacement?.secret ?? null}
+          />
+          <OwnerMenu
+            secret={secret}
+            session={connection.session}
+            locked={connection.locked}
+            replacement={replacement}
+            onLinkReplaced={onLinkReplaced}
+            onDeleted={() => setDeleted(true)}
+          />
+        </div>
+      </header>
       {ownerLink !== null && <OwnerLinkDialog link={ownerLink} onDismiss={() => setOwnerLink(null)} />}
       {identity === null ? (
         <NameDialog title="What should others call you?" submitLabel="Continue" onSubmit={saveName} />
@@ -276,20 +285,35 @@ function BoardCanvas({ board, awareness, role, readOnlyReason, notices, identity
 
   return (
     <>
-      {view && <Toolbar view={view} />}
-      {view && <ExportMenu board={board} view={view} />}
-      {view && <StylePanel view={view} />}
-      <div className="board-canvas-area" style={{ position: 'relative' }}>
+      {/*
+        The Board is a card that fills the rest of the page. Everything over it floats: the tool dock at the
+        bottom centre, the style controls just above the dock (only while something is selected), the notices
+        at the top centre and the People card at the bottom right. None of them changes the canvas's size.
+      */}
+      <div className="board-canvas-area">
         <canvas
           ref={canvasRef}
           data-testid="board-canvas"
-          style={{ display: 'block', width: '100%', height: '80vh', touchAction: 'none' }}
+          className="board-canvas"
         />
+        {view && (
+          <div className="board-style">
+            <StylePanel view={view} />
+          </div>
+        )}
+        <div className="board-dock">
+          {view && (
+            <Toolbar view={view}>
+              <span className="tool-bar__divider" aria-hidden="true" />
+              <ExportMenu board={board} view={view} />
+            </Toolbar>
+          )}
+        </div>
         <div className="board-notices">
           {readOnlyReason && (
-            <p role="status" data-testid="read-only-reason" className="board-notice">
+            <Notice role="status" variant="info" data-testid="read-only-reason">
               {readOnlyReason}
-            </p>
+            </Notice>
           )}
           {notices}
         </div>

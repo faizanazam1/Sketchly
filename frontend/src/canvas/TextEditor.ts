@@ -1,6 +1,7 @@
+import { canvasPalette } from './palette'
 import type { BoardModel } from '../board/BoardModel'
 import type { Box, Shape } from '../board/types'
-import { lineHeightOf, TEXT_PADDING } from './textLayout'
+import { boardFont, lineHeightOf, TEXT_PADDING } from './textLayout'
 import { diffText, mapCaret } from './textEdit'
 
 /** What the editor needs from the canvas: where a Board-space box sits, in CSS pixels. */
@@ -67,11 +68,11 @@ export class TextEditor {
     style.width = `${box.width}px`
     style.height = `${box.height}px`
     style.padding = `${TEXT_PADDING * scale}px`
-    style.font = `${shape.fontSize * scale}px sans-serif`
+    style.font = boardFont(shape.fontSize * scale)
     style.lineHeight = `${lineHeight}px`
     style.color = shape.strokeColor
     style.background = shape.kind === 'sticky' ? shape.stickyColor : 'transparent'
-    style.border = '1px dashed #4a7bd0'
+    style.border = `1px dashed ${canvasPalette().accent}`
     style.outline = 'none'
     style.resize = 'none'
     style.overflow = 'hidden'

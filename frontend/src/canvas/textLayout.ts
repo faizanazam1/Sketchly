@@ -1,6 +1,17 @@
 /** Padding, in Board units, between a text or sticky Shape's box and its text. */
 export const TEXT_PADDING = 8
 
+/**
+ * The face Board text is set in, on the canvas, in the text box and in SVG exports. It is the
+ * interface font (bundled with the app), with system fallbacks for an exported SVG opened elsewhere.
+ */
+export const BOARD_FONT_FAMILY = "'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', system-ui, sans-serif"
+
+/** The CSS font shorthand for Board text at a size, in whatever units the caller draws in. */
+export function boardFont(fontSize: number): string {
+  return `${fontSize}px ${BOARD_FONT_FAMILY}`
+}
+
 /** Line height for a font size, in Board units. Shared by the renderer and the text box. */
 export function lineHeightOf(fontSize: number): number {
   return fontSize * 1.25

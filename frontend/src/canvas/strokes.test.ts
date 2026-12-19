@@ -11,7 +11,7 @@ function horizontal(pressureAt: (x: number) => number): FreehandPoint[] {
 
 /** The vertical extent of the outline near a given x: how thick the stroke is there. */
 function thicknessAt(outline: readonly (readonly [number, number])[], x: number): number {
-  const ys = outline.filter(([px]) => Math.abs(px - x) <= 3).map(([, py]) => py)
+  const ys = outline.filter(([px]) => Math.abs(px - x) <= 5).map(([, py]) => py)
   return Math.max(...ys) - Math.min(...ys)
 }
 

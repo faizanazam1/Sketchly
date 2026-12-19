@@ -1,0 +1,47 @@
+/* The mark and wordmark. The tile is the accent colour with a white pen, as in the favicon. */
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.brand__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--gradient-accent);
+  box-shadow:
+    var(--shadow-sm),
+    inset 0 1px 0 rgb(255 255 255 / 0.18);
+  color: #ffffff;
+}
+
+.brand--small .brand__name {
+  font-size: var(--text-lg);
+}
+
+.brand--large {
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.brand--large .brand__mark {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+}
+
+.brand--large .brand__name {
+  font-size: var(--text-display);
+  line-height: 1;
+  letter-spacing: -0.035em;
+}

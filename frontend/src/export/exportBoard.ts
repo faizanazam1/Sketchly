@@ -1,6 +1,7 @@
 import type { BoardModel } from '../board/BoardModel'
 import { exportArea, shapesToExport } from './bounds'
 import { renderPng } from './png'
+import { boardFont } from '../canvas/textLayout'
 import { type TextMeasure, boardToSvg } from './svg'
 
 export type ExportFormat = 'svg' | 'png'
@@ -57,7 +58,7 @@ function canvasTextMeasure(): TextMeasure | undefined {
   const ctx = document.createElement('canvas').getContext('2d')
   if (!ctx) return undefined
   return (line, fontSize) => {
-    ctx.font = `${fontSize}px sans-serif`
+    ctx.font = boardFont(fontSize)
     return ctx.measureText(line).width
   }
 }

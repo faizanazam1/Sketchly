@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { copyText } from './CopyLinks'
+import './OwnerLinkDialog.css'
 
 interface OwnerLinkDialogProps {
   /** The Owner link, as created: `<origin>/board#<ownerSecret>`. */
@@ -20,6 +21,7 @@ export function OwnerLinkDialog({ link, onDismiss }: OwnerLinkDialogProps) {
   }
 
   return (
+    // A card, not a modal: it does not block the Board, so the Board can be drawn on while it shows.
     <section role="dialog" aria-labelledby="owner-link-title" data-testid="owner-link-dialog" className="owner-link-dialog">
       <h2 id="owner-link-title">Your Owner link</h2>
       <p>
@@ -32,18 +34,18 @@ export function OwnerLinkDialog({ link, onDismiss }: OwnerLinkDialogProps) {
         data-testid="owner-link-value"
         value={link}
         onFocus={(event) => event.currentTarget.select()}
-        style={{ width: '100%', maxWidth: 640 }}
+        className="owner-link-dialog__value"
       />
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}>
+      <div className="owner-link-dialog__actions">
+        <span role="status" data-testid="owner-link-status" className="owner-link-dialog__status">
+          {status}
+        </span>
         <button type="button" data-testid="owner-link-copy" onClick={() => void copy()}>
           Copy Owner link
         </button>
-        <button type="button" data-testid="owner-link-dismiss" onClick={onDismiss}>
+        <button type="button" className="button-primary" data-testid="owner-link-dismiss" onClick={onDismiss}>
           I&apos;ve bookmarked it
         </button>
-        <span role="status" data-testid="owner-link-status">
-          {status}
-        </span>
       </div>
     </section>
   )

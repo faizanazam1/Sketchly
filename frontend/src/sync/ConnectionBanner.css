@@ -1,0 +1,81 @@
+/*
+ * The connection state in the header: a small dot in the state's colour, then its label. It is shown
+ * only when something is off (connecting or offline). While connected it is visually hidden but stays
+ * a live status for screen readers.
+ */
+.connection-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 26px;
+  margin: 0;
+  padding: 0 10px 0 9px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-text-muted);
+  animation: connection-status-in var(--duration) ease-out;
+}
+
+@keyframes connection-status-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.connection-status__dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-text-muted);
+}
+
+.connection-status[data-status='connected'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.connection-status[data-status='offline'] {
+  border-color: color-mix(in srgb, var(--color-danger) 30%, var(--color-border));
+  background: color-mix(in srgb, var(--color-danger) 6%, var(--color-surface));
+  color: var(--color-text);
+}
+
+.connection-status[data-status='offline'] .connection-status__dot {
+  background: var(--color-danger);
+}
+
+.connection-status[data-status='connecting'] .connection-status__dot {
+  background: var(--color-warning);
+  animation: connection-status-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes connection-status-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .connection-status[data-status='connecting'] .connection-status__dot {
+    animation: none;
+  }
+}
+
+.connection-status__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

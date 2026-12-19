@@ -1,33 +1,36 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { createBoard, CreateBoardError } from '../api'
-import { apiBaseUrl } from '../config'
-import { fetchHealth, type HealthStatus } from '../health'
+import { waitForServer } from '../health'
 import * as localCopy from '../sync/localCopy'
 import { Notice } from '../ui/Notice'
 import { Plus } from 'lucide-react'
 import { Brand } from '../ui/Brand'
+import { ServerLoading } from '../ui/ServerLoading'
 import './HomePage.css'
 
-const STATUS_TEXT: Record<HealthStatus, string> = {
-  checking: 'Checking backend...',
-  ok: 'Backend healthy',
-  unreachable: 'Backend unreachable',
-}
+/** A server that answers within this shows the page straight away, with no loading screen in between. */
+const LOADING_SCREEN_AFTER_MS = 350
+
+type ServerState = 'checking' | 'slow' | 'ready'
 
 export default function HomePage() {
   const navigate = useNavigate()
-  const [health, setHealth] = useState<HealthStatus>('checking')
+  const [server, setServer] = useState<ServerState>('checking')
   const [error, setError] = useState<{ text: string; storageFull: boolean } | null>(null)
   const [creating, setCreating] = useState(false)
 
+  // Creating a Board needs the server, so the page waits for it. A free-tier server that has been idle takes
+  // about half a minute to wake; then the full-page loading screen shows instead of the page.
   useEffect(() => {
-    let cancelled = false
-    fetchHealth(apiBaseUrl()).then((status) => {
-      if (!cancelled) setHealth(status)
+    const abort = new AbortController()
+    const slow = setTimeout(() => setServer((state) => (state === 'checking' ? 'slow' : state)), LOADING_SCREEN_AFTER_MS)
+    waitForServer({ signal: abort.signal }).then((ready) => {
+      if (ready) setServer('ready')
     })
     return () => {
-      cancelled = true
+      clearTimeout(slow)
+      abort.abort()
     }
   }, [])
 
@@ -57,6 +60,15 @@ export default function HomePage() {
     }
   }
 
+  if (server === 'checking') return <main className="home" aria-busy="true" />
+  if (server === 'slow') {
+    return (
+      <ServerLoading testId="server-loading" waitingFor="Sketchly">
+        <Link to="/lab">Try the Conflict lab meanwhile</Link>
+      </ServerLoading>
+    )
+  }
+
   return (
     <main className="home">
       <div className="home__hero">
@@ -82,10 +94,6 @@ export default function HomePage() {
           The Conflict lab shows simulated Participants on a simulated network, no Board or server needed.
         </p>
       </div>
-      <p className="home__status" data-testid="backend-status" data-status={health}>
-        <span className={`home__dot home__dot--${health}`} aria-hidden="true" />
-        {STATUS_TEXT[health]}
-      </p>
     </main>
   )
 }

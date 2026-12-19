@@ -1,0 +1,165 @@
+/* The full-page "server is waking up" screen. Calm: one accent colour, slow motion, plenty of space. */
+.server-loading {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: var(--space-6) var(--space-4);
+  box-sizing: border-box;
+  background-color: var(--color-bg);
+  background-image: radial-gradient(circle at 1px 1px, var(--color-border-strong) 1px, transparent 0);
+  background-size: 24px 24px;
+  font-family: var(--font-sans);
+}
+
+/* The grid fades out under the content, as on the home page. */
+.server-loading::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 480px 380px at 50% 50%, var(--color-bg) 40%, transparent 100%);
+  pointer-events: none;
+}
+
+.server-loading__column {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-5);
+  width: min(400px, 100%);
+  text-align: center;
+  animation: server-loading-in 400ms ease both;
+}
+
+.server-loading__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 6.5em;
+}
+
+.server-loading__title {
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--text-xl);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.server-loading__detail {
+  margin: 0;
+  color: var(--color-text-muted);
+  line-height: 1.55;
+  text-wrap: balance;
+}
+
+.server-loading__track {
+  width: 180px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--color-border);
+}
+
+.server-loading__bar {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--gradient-accent);
+  transform-origin: left center;
+  transition: transform 600ms ease-out;
+}
+
+.server-loading__actions {
+  font-size: var(--text-sm);
+}
+
+/* The doodle: each stroke draws in turn over a 6 s loop, then all fade together. */
+.doodle {
+  max-width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.doodle__stroke {
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: doodle-draw 6s ease-in-out infinite;
+}
+
+.doodle__stroke--2 {
+  stroke: #2563eb;
+  animation-name: doodle-draw-2;
+}
+
+.doodle__stroke--3,
+.doodle__stroke--4 {
+  stroke: var(--color-text-muted);
+  stroke-width: 2.5;
+  animation-name: doodle-draw-3;
+}
+
+.doodle__stroke--4 {
+  animation-name: doodle-draw-4;
+}
+
+.doodle__stroke--5 {
+  stroke: var(--color-border-strong);
+  stroke-width: 2.5;
+  animation-name: doodle-draw-5;
+}
+
+@keyframes doodle-draw {
+  0% { stroke-dashoffset: 1; opacity: 1; }
+  18%, 82% { stroke-dashoffset: 0; opacity: 1; }
+  95%, 100% { stroke-dashoffset: 0; opacity: 0; }
+}
+
+@keyframes doodle-draw-2 {
+  0%, 16% { stroke-dashoffset: 1; opacity: 1; }
+  36%, 82% { stroke-dashoffset: 0; opacity: 1; }
+  95%, 100% { stroke-dashoffset: 0; opacity: 0; }
+}
+
+@keyframes doodle-draw-3 {
+  0%, 36% { stroke-dashoffset: 1; opacity: 1; }
+  48%, 82% { stroke-dashoffset: 0; opacity: 1; }
+  95%, 100% { stroke-dashoffset: 0; opacity: 0; }
+}
+
+@keyframes doodle-draw-4 {
+  0%, 48% { stroke-dashoffset: 1; opacity: 1; }
+  54%, 82% { stroke-dashoffset: 0; opacity: 1; }
+  95%, 100% { stroke-dashoffset: 0; opacity: 0; }
+}
+
+@keyframes doodle-draw-5 {
+  0%, 54% { stroke-dashoffset: 1; opacity: 1; }
+  68%, 82% { stroke-dashoffset: 0; opacity: 1; }
+  95%, 100% { stroke-dashoffset: 0; opacity: 0; }
+}
+
+@keyframes server-loading-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .server-loading__column,
+  .doodle__stroke {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+
+  .server-loading__bar {
+    transition: none;
+  }
+}

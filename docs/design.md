@@ -112,3 +112,13 @@ tests keep their values) and a "More colours" swatch. That swatch opens a popove
 12 fill plus none, 8 sticky colours), a hex field and the system colour picker. The system picker commits once, when
 it closes. A custom colour not in the quick row is shown on the "More colours" swatch, pressed. Fill is hidden for
 kinds that have none (text, sticky, freehand, arrow); arrows add an Arrowheads choice.
+
+## Waiting for the server
+
+The free backend sleeps when idle and takes about half a minute to wake. While it does, the home page and a Board
+with no local copy show a full-page loading screen (`ui/ServerLoading.tsx`) instead of a status chip: the large
+mark, a rectangle, arrow and ellipse that draw themselves in a slow loop on the dot grid, a message and an eased
+progress line. The message moves from "Connecting…" to "Waking up the server…" after 2.5 s and to "Still waking
+up…" after 45 s. The progress line is an estimate from elapsed time and never completes on its own. The home page
+shows the screen only if the server has not answered within 350 ms, so a warm server opens the page with no flash.
+Reduced motion shows the doodle finished and still. There is no backend status indicator once the server is up.

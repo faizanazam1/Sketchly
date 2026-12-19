@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './fixtures'
-import { createBoard } from './support'
+import { canvasBox, createBoard } from './support'
 
 /** Stored points of every freehand Shape on the page's copy of the Board. */
 async function strokes(page: Page): Promise<number[][][] | undefined> {
@@ -94,4 +94,48 @@ test('pen pressure is stored with each point of a stroke', async ({ page }) => {
   expect(Math.max(...pressures)).toBeCloseTo(0.9, 2)
   // Pressure rises across the stroke, as it was drawn.
   expect(pressures[pressures.length - 1]).toBeGreaterThan(pressures[0])
+})
+
+test('a stroke that doubles back inside the area it already covers is painted while drawing', async ({ page }) => {
+  await createBoard(page)
+  await page.keyboard.press('p')
+  const box = await canvasBox(page)
+  const at = (x: number, y: number) => ({ x: box.x + x, y: box.y + y })
+  /** Distance in CSS pixels from a canvas point to the nearest dark ink within 30 px, or null for none. */
+  const inkNear = (x: number, y: number) =>
+    page.evaluate(
+      async ({ x, y }) => {
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        const canvas = document.querySelector('canvas[data-testid="board-canvas"]') as HTMLCanvasElement
+        const k = canvas.width / canvas.getBoundingClientRect().width
+        const size = Math.round(60 * k)
+        const data = canvas.getContext('2d')!.getImageData(Math.round((x - 30) * k), Math.round((y - 30) * k), size, size)
+        let best: number | null = null
+        for (let j = 0; j < size; j++) {
+          for (let i = 0; i < size; i++) {
+            const o = (j * size + i) * 4
+            if (data.data[o + 3] > 0 && data.data[o] < 120) {
+              const d = Math.hypot(i / k - 30, j / k - 30)
+              if (best === null || d < best) best = d
+            }
+          }
+        }
+        return best
+      },
+      { x, y },
+    )
+
+  const start = at(100, 100)
+  await page.mouse.move(start.x, start.y)
+  await page.mouse.down()
+  for (const [x, y] of [[250, 100], [400, 100], [400, 250], [400, 400]]) {
+    const point = at(x, y)
+    await page.mouse.move(point.x, point.y)
+  }
+  // Snap back inside the box the stroke already covers: the box does not grow, the new ink must still show.
+  const back = at(250, 300)
+  await page.mouse.move(back.x, back.y)
+  expect(await inkNear(250, 300)).not.toBeNull()
+  expect(await inkNear(250, 300)).toBeLessThanOrEqual(2)
+  await page.mouse.up()
 })

@@ -132,6 +132,12 @@ export class BoardView {
    */
   private readonly paintedBounds = new Map<string, Box>()
   private paintedOverlay: Box | null = null
+  /**
+   * Set when the gesture in progress has changed what it shows since the last paint. Its overlay box
+   * alone cannot tell: a stroke that doubles back inside the area it already covers keeps the same box,
+   * and its new ink must still be painted.
+   */
+  private overlayChanged = false
   private paintedCamera: CameraState | null = null
   private overlayIds = new Set<string>()
   private changedIds = new Set<string>()
@@ -440,7 +446,10 @@ export class BoardView {
     if (!sameOptionalBox(overlayBox, this.paintedOverlay)) {
       if (this.paintedOverlay) dirty.push(this.paintedOverlay)
       if (overlayBox) dirty.push(overlayBox)
+    } else if (this.overlayChanged && overlayBox) {
+      dirty.push(overlayBox)
     }
+    this.overlayChanged = false
 
     const plan = this.planPaint(camera, dirty)
     let shapesDrawn = 0
@@ -606,6 +615,7 @@ export class BoardView {
       if (this.gesture) {
         if (samples.length > 0) for (const sample of samples) this.gesture.move(this.sampleOf(sample))
         else this.gesture.move(this.sampleOf(event))
+        this.overlayChanged = true
       }
       this.publishPreview()
       this.scheduleDraw()

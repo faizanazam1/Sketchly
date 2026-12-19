@@ -1,0 +1,16 @@
+{
+  "measuredAt": "2026-12-19T09:22:08.632Z",
+  "commit": "7a6e658",
+  "target": "deployed",
+  "baseUrl": "https://sketchly-backend-dbuv.onrender.com",
+  "coldStartMs": 26326,
+  "wasWarm": false,
+  "requestsSent": 1,
+  "attempts": [
+    {
+      "atMs": 0,
+      "status": 200
+    }
+  ],
+  "note": "Time from the first request to the first 200 from /api/health. Run only after more than 15 minutes idle. Recorded by the earlier script, which called any first 200 warm; Render held this request open for 26 s while waking, so it was asleep. wasWarm corrected to false with the 3,000 ms warm threshold the script now uses."
+}

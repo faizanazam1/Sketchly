@@ -6,8 +6,10 @@
  * Deployed mode (SKETCHLY_API_URL set): run it only after the Render free service has been idle for
  * more than 15 minutes, so the first request really finds it asleep. The script sends the first request
  * at once, polls until one returns 200, and reports the time from that first request to the first 200.
- * It also reports whether the first response was already 200 (a warm service), in which case the number
- * is not a cold start and the run should be repeated after an idle period.
+ * Render holds the first request to a sleeping service open while it wakes, then answers 200, so a
+ * first 200 alone does not mean the service was awake. The service counts as warm when the whole
+ * measurement took under WARM_MS; then the number is not a cold start and the run should be repeated
+ * after an idle period.
  *
  * Local mode (no SKETCHLY_API_URL): starts a fresh local server and reports the time from spawning
  * uvicorn to its first 200. That is a local process start, not a cold start, and is labelled as such.
@@ -17,6 +19,8 @@ import { startLocalServer } from './lib/server'
 
 const DEADLINE_MS = 10 * 60_000
 const REQUEST_TIMEOUT_MS = 150_000
+/** A warm service answers /api/health well within this; a waking one takes tens of seconds. */
+const WARM_MS = 3_000
 
 interface Attempt {
   readonly atMs: number
@@ -56,7 +60,7 @@ async function main(): Promise<void> {
   if (deployed) {
     console.log(`Cold start of ${deployed}/api/health (send the first request now; the service must have been idle >15 min).`)
     const result = await measureDeployed(deployed)
-    const warm = result.firstResponse.status === 200
+    const warm = result.elapsedMs < WARM_MS
     console.log('| Target | Cold start to 200 (ms) | Requests sent | First response |')
     console.log('|---|---:|---:|---|')
     console.log(`| deployed | ${result.elapsedMs} | ${result.attempts.length} | ${result.firstResponse.status}${warm ? ' (warm: not a cold start, repeat after 15 min idle)' : ' (asleep)'} |`)
@@ -67,7 +71,7 @@ async function main(): Promise<void> {
       wasWarm: warm,
       requestsSent: result.attempts.length,
       attempts: result.attempts,
-      note: 'Time from the first request to the first 200 from /api/health. Run only after more than 15 minutes idle.',
+      note: `Time from the first request to the first 200 from /api/health. Run only after more than 15 minutes idle. Counted as warm (not a cold start) under ${WARM_MS} ms.`,
     })
     console.log(`\nResults written to ${file}`)
     if (warm) process.exitCode = 1

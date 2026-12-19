@@ -4,12 +4,12 @@
 
 **Blocked by:** 03 (Simulated network and convergence tests), 13 (Compaction and catch-up), 21 (Deploy to the free hosting tiers)
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] A script runs the convergence suite many times and reports runs and failures
-- [ ] A script measures median and p95 sync delay locally and against the deployed service
+- [x] A script measures median and p95 sync delay locally and against the deployed service (deployed 2026-12-19: median 63.8 ms, p95 65.1 ms)
 - [x] A script reports stored bytes per 1,000 Shapes before and after compaction
-- [ ] Cold-start time is measured against the sleeping deployed service
+- [x] Cold-start time is measured against the sleeping deployed service (2026-12-19: 26.3 s after 20 minutes idle. The script first called any first 200 warm, but Render holds the request open while waking; it now counts a run as warm only when it took under 3 s)
 - [x] README has an overview, local setup with Docker Compose, links to the glossary and ADRs, and the results table with dates
 
 ## Comments

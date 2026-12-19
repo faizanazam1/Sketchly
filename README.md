@@ -62,7 +62,7 @@ Built and working:
 - Owner menu: lock and unlock the Board, replace the Edit or View link, set a link to expire (never, 1, 7 or 30 days), and delete the Board.
 - Refused changes: when the server refuses a tab's changes (locked, over the limit, link replaced or expired), the tab shows why and offers "Download my version" as PNG or SVG before discarding them. Refused changes never come back.
 
-Not done yet: the live deployment (ticket 21) and the deployed measurements (ticket 22) need the owner's Neon, Render and Cloudflare accounts; see [Deploying](#deploying) and [Measurements](#measurements).
+Live at **https://sketchly-live.pages.dev** (frontend on Cloudflare Pages, API on a free Render service, Postgres on Neon). After 15 minutes without traffic the API sleeps, so the first visit can take about half a minute; see [Deploying](#deploying).
 
 ## Conflict lab
 
@@ -144,17 +144,17 @@ SKETCHLY_API_URL=https://<your-api> npm run measure:coldstart   # only after 15+
 
 ## Results
 
-Local numbers come from the scripts above on the date shown. Deployed rows are not measured yet: the service has not been deployed from this repository (see [Deploying](#deploying)). Run the command in the last column against the deployed URL and record the result.
+Numbers come from the scripts above on the date shown. Deployed rows were measured from a cloud machine in the US against the free Render service and the Neon database.
 
 | Measurement | Target | Date | Result | Reproduce |
 |---|---|---|---|---|
 | Convergence: generated scenarios with 2 to 5 Participants, random Commits, undo, delays, drops, duplicates, reordering and disconnects | local (in process, simulated network) | 2026-12-17 | 10,000 runs of the convergence property: 0 failures (peers: 2 in 7,407 runs, 3 in 849, 4 in 947, 5 in 797). 10,000 runs of the undo-isolation property: 0 failures. 9.1 s wall time in total | `npm run measure:convergence` |
 | Sync delay, 500 Commits paced 10 ms apart, A to B | local (loopback, same process, one clock) | 2026-12-17 | median 1.1 ms, p95 2.2 ms, max 13.9 ms; 500 of 500 observed | `npm run measure:sync` |
-| Sync delay, same workload | deployed | not yet measured | not yet measured | `SKETCHLY_API_URL=https://<your-api> npm run measure:sync` |
+| Sync delay, same workload | deployed (Render free, two WebSocket clients on one machine) | 2026-12-19 | median 63.8 ms, p95 65.1 ms, max 67.4 ms; 500 of 500 observed | `SKETCHLY_API_URL=https://<your-api> npm run measure:sync` |
 | Stored bytes per 1,000 rectangles, before and after compaction | local (Postgres 16) | 2026-12-17 | before: 258,613 bytes (1,000 log rows); after: 248,636 bytes (snapshot only), 3.9% smaller | `npm run measure:storage` |
 | Stored bytes per 1,000 freehand strokes of 40 points | local (Postgres 16) | 2026-12-17 | before: 1,262,731 bytes; after: 1,252,753 bytes, 0.8% smaller | `npm run measure:storage` |
 | Stored bytes per 1,000 Shapes, edit-heavy (each Shape moved three times and each move undone: 7,000 Commits) | local (Postgres 16) | 2026-12-17 | before: 670,132 bytes (7,000 log rows); after: 485,993 bytes, 27.5% smaller | `npm run measure:storage` |
-| Cold start: time from first request to first 200 from `/api/health` | deployed Render free service | not yet measured | not yet measured (the service must have been idle for more than 15 minutes) | `SKETCHLY_API_URL=https://<your-api> npm run measure:coldstart` |
+| Cold start: time from first request to first 200 from `/api/health` | deployed Render free service, after 20 minutes idle | 2026-12-19 | 26.3 s (Render held the first request open while the service woke, then answered 200) | `SKETCHLY_API_URL=https://<your-api> npm run measure:coldstart` (only after 15+ minutes idle) |
 | Local process start: spawning uvicorn to its first 200 (smoke test only, not a cold start) | local | 2026-12-17 | 438 ms | `npm run measure:coldstart` |
 
 What the numbers mean:

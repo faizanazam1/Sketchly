@@ -23,15 +23,11 @@ export class TestClient {
   readonly provider: WebsocketProvider
   readonly controls: ProviderEvents['control'][] = []
 
-  /** `baseUrl` points the client at a server other than the shared test server; `browserId` is sent with auth. */
-  constructor(
-    secret: string,
-    options: { WebSocketImpl?: typeof WebSocket; baseUrl?: string; browserId?: string } = {},
-  ) {
+  /** `baseUrl` points the client at a server other than the shared test server. */
+  constructor(secret: string, options: { WebSocketImpl?: typeof WebSocket; baseUrl?: string } = {}) {
     this.provider = new WebsocketProvider({
       url: webSocketUrl(options.baseUrl ?? serverUrl()),
       secret,
-      browserId: options.browserId,
       doc: this.model.doc,
       WebSocketImpl: options.WebSocketImpl ?? WebSocket,
       minBackoffMs: 50,

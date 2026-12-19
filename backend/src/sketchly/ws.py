@@ -7,8 +7,6 @@ Protocol (see docs/implementation.md):
 4. A connection beyond the Board's participant limit is closed with 4409 before any session message.
 5. An expired link is closed with 4411 before any session message. Disconnects the server makes
    later (replaced link, expiry, deleted Board) are sent as a `disconnect` message, then the close.
-6. The auth message may carry `browser`, a random ID shared by the browser's tabs. A browser the
-   Owner removed is closed with 4413 before any session message; the Owner's own link always joins.
 Secrets are never logged.
 """
 
@@ -46,18 +44,16 @@ CLOSE_BAD_AUTH = 4400
 CLOSE_NOT_FOUND = 4404
 CLOSE_BOARD_FULL = 4409
 CLOSE_LINK_EXPIRED = 4411
-CLOSE_REMOVED = 4413
 EMPTY_UPDATE = b"\x00\x00"
 
 
 @router.websocket("/api/ws")
 async def board_socket(websocket: WebSocket) -> None:
     await websocket.accept()
-    auth = await _read_auth(websocket)
-    if auth is None:
+    secret = await _read_auth(websocket)
+    if secret is None:
         await _close(websocket, CLOSE_BAD_AUTH)
         return
-    secret, browser_id = auth
 
     pool: AsyncConnectionPool = websocket.app.state.pool
     registry: LiveBoards = websocket.app.state.live_boards
@@ -72,10 +68,7 @@ async def board_socket(websocket: WebSocket) -> None:
 
     role = "viewer" if access.link == "view" else "editor"
     owner = access.link == "owner"
-    if not owner and await _removed(pool, access.board_id, browser_id):
-        await _close(websocket, CLOSE_REMOVED)
-        return
-    participant = Participant(role=role, owner=owner, link=access.link, browser_id=browser_id)
+    participant = Participant(role=role, owner=owner, link=access.link)
     try:
         live = await registry.join(access.board_id, participant)
     except BoardFull:
@@ -92,15 +85,10 @@ async def board_socket(websocket: WebSocket) -> None:
     # writes to the database before it looks for connections, so checking again now, after the join,
     # catches every case: either the change was already visible (refused here) or this connection
     # was in the Board's list when the change looked for it (disconnected there).
-    # A removal of this browser may have landed meanwhile too, and is written before it disconnects.
     current = await _lookup(pool, secret_hash)
     if current is None or current.expired:
         registry.leave(access.board_id, participant)
         await _close(websocket, CLOSE_NOT_FOUND if current is None else CLOSE_LINK_EXPIRED)
-        return
-    if not owner and await _removed(pool, access.board_id, browser_id):
-        registry.leave(access.board_id, participant)
-        await _close(websocket, CLOSE_REMOVED)
         return
 
     # The live copy's flag is the current one: an Owner lock may have changed it since the lookup.
@@ -140,13 +128,6 @@ async def board_socket(websocket: WebSocket) -> None:
 async def _lookup(pool: AsyncConnectionPool, secret_hash: str) -> boards_repo.BoardAccess | None:
     async with pool.connection() as conn:
         return await boards_repo.find_access(conn, secret_hash)
-
-
-async def _removed(pool: AsyncConnectionPool, board_id: Any, browser_id: str | None) -> bool:
-    if browser_id is None:
-        return False
-    async with pool.connection() as conn:
-        return await boards_repo.is_removed(conn, board_id, browser_id)
 
 
 def _raise_unless_socket_gone(task: asyncio.Task[None]) -> None:
@@ -239,12 +220,8 @@ def _handle_text(participant: Participant, text: str) -> None:
         participant.outbox.put_nowait(json.dumps({"type": "pong"}))
 
 
-# A browser ID is a random UUID; anything else is ignored rather than refused.
-_BROWSER_ID_MAX = 64
-
-
-async def _read_auth(websocket: WebSocket) -> tuple[str, str | None] | None:
-    """The secret and browser ID of the auth message, or None if the first message is not one."""
+async def _read_auth(websocket: WebSocket) -> str | None:
+    """Return the secret from the auth message, or None if the first message is not one."""
     message = await websocket.receive()
     if message["type"] != "websocket.receive":
         return None
@@ -258,13 +235,7 @@ async def _read_auth(websocket: WebSocket) -> tuple[str, str | None] | None:
     if not isinstance(parsed, dict) or parsed.get("type") != "auth":
         return None
     secret = parsed.get("secret")
-    if not isinstance(secret, str) or not secret:
-        return None
-    browser = parsed.get("browser")
-    valid = (
-        isinstance(browser, str) and 0 < len(browser) <= _BROWSER_ID_MAX and browser.isprintable()
-    )
-    return secret, browser if valid else None
+    return secret if isinstance(secret, str) and secret else None
 
 
 async def _pump(websocket: WebSocket, outbox: asyncio.Queue[Frame]) -> None:

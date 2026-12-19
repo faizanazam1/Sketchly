@@ -89,39 +89,3 @@ test('Viewers have no Clear button', async ({ page, browser }) => {
     await other.close()
   }
 })
-
-test('the Owner removes a Participant, who stays out until let back in', async ({ page, browser }) => {
-  const editLink = await createBoard(page)
-  const other = await browser.newContext()
-  const guest = await other.newPage()
-  try {
-    await openConnected(guest, editLink)
-    const remote = page.locator('[data-testid="participant"][data-self="false"]')
-    await expect(remote).toHaveCount(1)
-    // Guests get no remove buttons.
-    await expect(guest.getByTestId('remove-participant')).toHaveCount(0)
-
-    await remote.getByTestId('remove-participant').click()
-    const dialog = page.getByTestId('remove-dialog')
-    await expect(dialog).toContainText('another browser')
-    await dialog.getByTestId('remove-confirm').click()
-    await expect(page.getByTestId('people-status')).toContainText('was removed')
-    await expect(remote).toHaveCount(0)
-
-    await expect(guest.getByTestId('disconnect-notice')).toHaveText('The Owner removed you from this Board.')
-    // A full reload (not a same-address hash navigation) asks the server again.
-    await guest.reload()
-    await expect(guest.getByTestId('disconnect-notice')).toHaveText('The Owner removed you from this Board.')
-
-    await page.getByTestId('owner-menu-toggle').click()
-    await expect(page.getByTestId('removed-count')).toHaveText('1 removed')
-    await page.getByTestId('let-removed-back').click()
-    await expect(page.getByTestId('removed-count')).toHaveText('Nobody removed')
-
-    await guest.reload()
-    await expect(guest.getByTestId('connection-status')).toHaveAttribute('data-status', 'connected')
-    await expect(remote).toHaveCount(1)
-  } finally {
-    await other.close()
-  }
-})

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import {
-  clearRemovals,
   deleteBoard,
   getOwnerBoard,
   replaceLink,
@@ -48,8 +47,7 @@ interface OwnerMenuProps {
  * The Owner menu. It shows in any browser that holds the Owner secret for this Board: the creator's
  * browser (remembered in the local registry), or a tab opened through the Owner link, which is then
  * remembered too. Its actions use the Owner endpoints with the Owner secret in the Authorization header:
- * lock, let removed people back in, replace the Edit or View link, set each link's expiry, and delete the Board
- * after confirmation.
+ * lock, replace the Edit or View link, set each link's expiry, and delete the Board after confirmation.
  */
 export function OwnerMenu({ secret, session, locked, replacement, onLinkReplaced, onDeleted }: OwnerMenuProps) {
   const ownerSecret = useOwnerSecret(secret, session)
@@ -60,9 +58,8 @@ export function OwnerMenu({ secret, session, locked, replacement, onLinkReplaced
   // Open straight away when this page has just replaced a link, so the new link is in view.
   const [open, setOpen] = useState(() => replacement !== null)
 
-  // Read again each time the menu opens: the removed count changes from the People panel.
   useEffect(() => {
-    if (ownerSecret === null || !open) return
+    if (ownerSecret === null) return
     let cancelled = false
     getOwnerBoard(ownerSecret)
       .then((board) => {
@@ -72,7 +69,7 @@ export function OwnerMenu({ secret, session, locked, replacement, onLinkReplaced
     return () => {
       cancelled = true
     }
-  }, [ownerSecret, open])
+  }, [ownerSecret])
 
   if (ownerSecret === null) return null
 
@@ -93,13 +90,6 @@ export function OwnerMenu({ secret, session, locked, replacement, onLinkReplaced
     run(async () => {
       const nowLocked = await setBoardLocked(ownerSecret, !locked)
       return nowLocked ? 'Board locked' : 'Board unlocked'
-    })
-
-  const letRemovedBackIn = () =>
-    run(async () => {
-      const cleared = await clearRemovals(ownerSecret)
-      setSettings((current) => (current ? { ...current, removedCount: 0 } : current))
-      return cleared === 1 ? '1 removed browser can join again' : `${cleared} removed browsers can join again`
     })
 
   const copyOwnerLink = async () => {
@@ -175,29 +165,6 @@ export function OwnerMenu({ secret, session, locked, replacement, onLinkReplaced
               <span className="owner-menu__muted">{locked ? 'Locked: editing is off' : 'Open to editors'}</span>
               <button type="button" data-testid="owner-lock-toggle" disabled={busy} onClick={() => void toggleLock()}>
                 {locked ? 'Unlock Board' : 'Lock Board'}
-              </button>
-            </div>
-          </section>
-
-          <section className="owner-menu__section" aria-labelledby="owner-menu-people">
-            <h3 id="owner-menu-people" className="owner-menu__heading">
-              People
-            </h3>
-            <div className="owner-menu__row">
-              <span className="owner-menu__muted" data-testid="removed-count">
-                {settings === null
-                  ? 'Remove people from the People list'
-                  : settings.removedCount === 0
-                    ? 'Nobody removed'
-                    : `${settings.removedCount} removed`}
-              </span>
-              <button
-                type="button"
-                data-testid="let-removed-back"
-                disabled={busy || !settings || settings.removedCount === 0}
-                onClick={() => void letRemovedBackIn()}
-              >
-                Let them back in
               </button>
             </div>
           </section>
@@ -361,4 +328,3 @@ function parseExpiry(value: string): ExpiryDays | undefined {
 function linkUrl(secret: string): string {
   return `${window.location.origin}/board#${secret}`
 }
-

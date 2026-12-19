@@ -71,8 +71,6 @@ export interface OwnerBoardSettings {
   readonly locked: boolean
   readonly editExpiresAt: string | null
   readonly viewExpiresAt: string | null
-  /** How many browsers the Owner removed and has not let back in. */
-  readonly removedCount: number
 }
 
 /** One Owner request. The Owner secret travels only in the Authorization header. */
@@ -128,27 +126,4 @@ export async function setLinkExpiry(
 /** Delete the Board with everything in it. Every connected Participant is disconnected. */
 export async function deleteBoard(ownerSecret: string, baseUrl: string = apiBaseUrl()): Promise<void> {
   await ownerRequest(ownerSecret, 'DELETE', '/board', undefined, baseUrl)
-}
-
-/**
- * Remove the Participant with this Presence client ID: it is disconnected, and its browser cannot open the
- * Board again until the Owner lets removed people back in. `byBrowser` is the Owner's own browser ID, whose
- * tabs are never removed. Resolves to whether the browser is kept out (false for a client that sent no ID).
- */
-export async function removeParticipant(
-  ownerSecret: string,
-  clientId: number,
-  byBrowser: string,
-  baseUrl: string = apiBaseUrl(),
-): Promise<boolean> {
-  const response = await ownerRequest(ownerSecret, 'POST', `/participants/${clientId}/remove`, { byBrowser }, baseUrl)
-  const body = (await response.json()) as { keptOut: boolean }
-  return body.keptOut
-}
-
-/** Let every removed browser open the Board again. Resolves to how many there were. */
-export async function clearRemovals(ownerSecret: string, baseUrl: string = apiBaseUrl()): Promise<number> {
-  const response = await ownerRequest(ownerSecret, 'DELETE', '/removals', undefined, baseUrl)
-  const body = (await response.json()) as { cleared: number }
-  return body.cleared
 }

@@ -21,7 +21,7 @@ A secret link given only to whoever created a Board. Holding it makes you the Ow
 _Avoid_: admin link, creator link
 
 **Owner**:
-Whoever holds a Board's Owner link. Only the Owner can lock, unlock or delete the Board, replace or set expiry on its Edit and View links, or remove a Participant.
+Whoever holds a Board's Owner link. Only the Owner can lock, unlock or delete the Board, or replace or set expiry on its Edit and View links.
 _Avoid_: creator, admin, host
 
 **Locked Board**:
@@ -39,12 +39,8 @@ A Participant who opened the Board through its Edit link.
 A Participant who opened the Board through its View link.
 
 **Browser ID**:
-A random ID kept in one browser and shared by all its tabs. It records who drew a Shape (its author) and which browser the Owner removed. It is not an account: another browser, or cleared site data, has a new one.
+A random ID kept in one browser and shared by all its tabs. Each Shape records the Browser ID that drew it (its author), which is what "your own work" means when you Clear. It is not an account: another browser, or cleared site data, has a new one.
 _Avoid_: user ID, device ID
-
-**Removed**:
-Disconnected by the Owner and kept out: every tab of that browser is closed, and the browser cannot open the Board again, through any link, until the Owner lets removed people back in. It does not revoke a link; replacing the link does that.
-_Avoid_: banned, kicked, blocked
 
 ## Drawing
 

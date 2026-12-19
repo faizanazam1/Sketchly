@@ -10,7 +10,7 @@ import { stressRectangles } from '../dev/stress'
 import { NameDialog } from '../presence/NameDialog'
 import { PeopleList } from '../presence/PeopleList'
 import { Presence, type RemotePresence, type Role } from '../presence/Presence'
-import { browserId, loadIdentity, pickColour, saveIdentity, type Identity } from '../presence/identity'
+import { loadIdentity, pickColour, saveIdentity, type Identity } from '../presence/identity'
 import { CopyLinks } from '../ui/CopyLinks'
 import { ExportMenu } from '../ui/ExportMenu'
 import { OwnerLinkDialog } from '../ui/OwnerLinkDialog'
@@ -25,7 +25,6 @@ import { Notice } from '../ui/Notice'
 import { ThemeToggle } from '../ui/ThemeToggle'
 import { ClearBoard } from '../ui/ClearBoard'
 import { useOwnerSecret } from '../ui/useOwnerSecret'
-import { removeParticipant } from '../api'
 import BoardFullScreen from './BoardFullScreen'
 import './boardChrome.css'
 import NotFoundPage from './NotFoundPage'
@@ -225,7 +224,7 @@ interface BoardCanvasProps {
   readonly role: Role
   /** Why this Participant cannot change the Board, or null when it can. */
   readonly readOnlyReason: string | null
-  /** The Owner secret, when this browser holds it: enables clearing the whole Board and removing people. */
+  /** The Owner secret, when this browser holds it: enables clearing the entire Board. */
   readonly ownerSecret: string | null
   /** Messages shown over the top of the canvas. They never take up room in the page layout. */
   readonly notices: ReactNode
@@ -339,24 +338,8 @@ function BoardCanvas({
           )}
           {notices}
         </div>
-        <PeopleList
-          self={identity}
-          selfRole={role}
-          remotes={remotes}
-          onRename={onRename}
-          onRemove={ownerSecret === null ? undefined : (remote) => removeRemote(ownerSecret, remote)}
-        />
+        <PeopleList self={identity} selfRole={role} remotes={remotes} onRename={onRename} />
       </div>
     </>
   )
-}
-
-/** Remove one remote Participant as the Owner; resolves to the message for the People panel. */
-async function removeRemote(ownerSecret: string, remote: RemotePresence): Promise<string> {
-  try {
-    const keptOut = await removeParticipant(ownerSecret, remote.clientId, browserId())
-    return keptOut ? `${remote.name} was removed` : `${remote.name} was disconnected`
-  } catch {
-    throw new Error(`Could not remove ${remote.name}. They may have left, or it is your own tab.`)
-  }
 }

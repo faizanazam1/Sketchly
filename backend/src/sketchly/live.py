@@ -55,7 +55,6 @@ NEAR_LIMIT_FRACTION = 0.1
 CLOSE_LINK_REPLACED = 4410
 CLOSE_LINK_EXPIRED = 4411
 CLOSE_BOARD_DELETED = 4412
-CLOSE_REMOVED = 4413
 
 
 class BoardFull(Exception):
@@ -66,14 +65,6 @@ class BoardMissing(Exception):
     """A join was refused because the Board does not exist (it was deleted)."""
 
 
-class ParticipantMissing(Exception):
-    """No connection on the live Board has announced that awareness client ID."""
-
-
-class ParticipantIsOwner(Exception):
-    """The Owner's own connections cannot be removed."""
-
-
 @dataclass(eq=False)
 class Participant:
     """One WebSocket connection on one Board, with its outgoing queue."""
@@ -82,8 +73,6 @@ class Participant:
     owner: bool
     # The link the connection authenticated with: "edit", "view" or "owner".
     link: str
-    # The random ID its browser sent with the auth message (shared by the browser's tabs), or None.
-    browser_id: str | None = None
     outbox: asyncio.Queue[Frame] = field(default_factory=asyncio.Queue)
     # Awareness client IDs this connection has announced and not yet removed.
     announced: set[int] = field(default_factory=set)
@@ -171,13 +160,6 @@ class LiveBoard:
             if links is None or participant.link in links:
                 participant.outbox.put_nowait(notice)
                 participant.outbox.put_nowait(CloseFrame(code))
-
-    def disconnect_participants(self, targets: set[Participant], reason: str, code: int) -> None:
-        """Tell each of `targets` why, then close it with `code`."""
-        notice = json.dumps({"type": "disconnect", "reason": reason})
-        for participant in targets:
-            participant.outbox.put_nowait(notice)
-            participant.outbox.put_nowait(CloseFrame(code))
 
     def record_awareness(self, sender: Participant, update: bytes) -> None:
         """Keep the latest state per client ID so new connections can be told who is here."""
@@ -293,45 +275,6 @@ class LiveBoards:
         live = self._boards.get(board_id)
         if live is not None:
             live.disconnect({link}, "link_replaced", CLOSE_LINK_REPLACED)
-
-    async def remove_participant(
-        self, board_id: uuid.UUID, client_id: int, requester_browser: str | None = None
-    ) -> bool:
-        """Disconnect the Participant that announced `client_id`, and its browser's other tabs.
-
-        Returns whether its browser was remembered as removed, so it cannot rejoin (with any link)
-        until the Owner lets removed people back in. A connection that sent no browser ID is only
-        disconnected. The removal is written first, so a tab of that browser joining meanwhile is
-        refused by its own check after joining (see ws.py).
-        Raises ParticipantMissing when no connection announced `client_id`, and ParticipantIsOwner
-        for the Owner's own connections: those on the Owner link, and those of `requester_browser`,
-        the browser the Owner is removing from (so the Owner never keeps their own browser out).
-        """
-        live = self._boards.get(board_id)
-        target = None
-        if live is not None:
-            target = next((p for p in live.participants if client_id in p.announced), None)
-        if live is None or target is None:
-            raise ParticipantMissing(str(client_id))
-        if target.owner or (
-            requester_browser is not None and target.browser_id == requester_browser
-        ):
-            raise ParticipantIsOwner(str(client_id))
-        if target.browser_id is None:
-            live.disconnect_participants({target}, "removed", CLOSE_REMOVED)
-            return False
-        async with self._pool.connection() as conn:
-            await boards_repo.add_removal(conn, board_id, target.browser_id)
-        same_browser = {
-            p for p in live.participants if p.browser_id == target.browser_id and not p.owner
-        }
-        live.disconnect_participants(same_browser | {target}, "removed", CLOSE_REMOVED)
-        return True
-
-    async def clear_removals(self, board_id: uuid.UUID) -> int:
-        """Let every removed browser back in. Returns how many there were."""
-        async with self._pool.connection() as conn:
-            return await boards_repo.clear_removals(conn, board_id)
 
     async def set_expiry(
         self, board_id: uuid.UUID, link: ReplaceableLink, days: int | None

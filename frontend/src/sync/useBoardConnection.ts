@@ -109,7 +109,7 @@ export function useBoardConnection(secret: string): BoardConnection {
       const rememberedRole = (await localCopy.getRole(secret)) ?? 'editor'
       if (controller.signal.aborted) return
 
-      provider = new WebsocketProvider({ url: webSocketUrl(), secret, doc: board.doc, browserId: browserId() })
+      provider = new WebsocketProvider({ url: webSocketUrl(), secret, doc: board.doc })
       const current = provider
       current.on('status', (providerStatus) =>
         setInternal((prev) => (prev.phase === 'ready' ? { ...prev, providerStatus } : prev)),

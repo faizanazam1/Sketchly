@@ -6,11 +6,11 @@
 
 **Status:** ready-for-agent
 
-- [ ] The deployed frontend can create a Board and two browsers can draw on it together (needs the owner to connect Neon, Render and Cloudflare Pages; not verifiable from the repo)
-- [ ] Render deploys the backend from its Dockerfile on every push to main; Cloudflare Pages deploys the frontend (config is in `render.yaml` and the README; not live until the owner connects the accounts)
-- [ ] Migrations run against Neon on deploy (the entrypoint runs `alembic upgrade head`, verified against local Postgres via a `postgres://` URL with query params; not yet run against Neon)
+- [x] The deployed frontend can create a Board and two browsers can draw on it together (2026-12-19 on https://sketchly-live.pages.dev: Board created in 3.4 s, one browser drew a rectangle, another an ellipse, both saw both and each other's cursors, no console errors)
+- [ ] Render deploys the backend from its Dockerfile on every push to main; Cloudflare Pages deploys the frontend (both are live and set to deploy from main: Render from the `render.yaml` Blueprint with `autoDeploy`, Pages project `sketchly-live` with production deployments on and previews off. The first deploys were started by hand; tick this once a merge to main has deployed both on its own)
+- [x] Migrations run against Neon on deploy (the deployed API creates and stores Boards in Neon, which needs the migrated tables; the entrypoint runs `alembic upgrade head` before uvicorn)
 - [x] No credentials are committed; required settings are documented in the README
-- [ ] The Board survives a Render restart (state comes from Neon) (needs the deployed service; not verifiable from the repo)
+- [x] The Board survives a Render restart (state comes from Neon) (2026-12-19: after the service slept for 20 minutes and cold-started, a fresh browser with no local copy loaded the test Board's rectangle and ellipse)
 
 ## Comments
 

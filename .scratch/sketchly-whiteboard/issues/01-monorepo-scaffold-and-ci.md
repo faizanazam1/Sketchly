@@ -4,10 +4,10 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Backend and frontend each have their own Dockerfile and build cleanly (CI `docker` job)
-- [ ] One Docker Compose command brings up frontend, backend and Postgres, and the frontend can reach the backend's health endpoint (CI validates the Compose file with `docker compose config`; `docker compose up` not yet run, as no Docker daemon was available)
+- [x] One Docker Compose command brings up frontend, backend and Postgres, and the frontend can reach the backend's health endpoint (CI validates the Compose file with `docker compose config`). Checked 2026-12-20 on Docker Desktop 29.9.3: `docker compose up --build -d` started all three services (postgres healthy); `curl http://localhost:8000/api/health` returned `{"status":"ok"}`; `docker compose logs backend` showed Alembic upgrading to `0002_boards` before uvicorn started; the frontend at http://localhost:5173 showed "Backend healthy", and Create Board sent `POST /api/boards` (201) and opened a Board showing "Connected"; `docker compose down -v` removed the stack and its volume. Fix made on the way: `backend/Dockerfile` now converts the entrypoint to LF, because a Windows checkout with `core.autocrlf=true` has CRLF line endings that `sh` rejects.
 - [x] The backend applies its (empty) Alembic migrations against Postgres on startup or via a documented command
 - [x] CI runs lint, type checks, Vitest and pytest for both apps on every push and passes
 - [x] The existing authorship workflow is untouched and still runs
@@ -24,4 +24,4 @@ Implementation note (builder, ticket 01):
 - Frontend in `frontend/`: Vite + React + TS, exact pins for yjs, y-protocols, y-indexeddb, perfect-freehand, fractional-indexing, @playwright/test 1.63.0. TypeScript pinned to 5.9.3 because typescript-eslint 8.76 supports `<6.1`. Home page shows "Sketchly" and the backend health status. Playwright `webServer` starts Vite and uvicorn; the smoke test passes locally.
 - Dockerfiles for backend and frontend (nginx serves the build; `VITE_API_URL` is a build arg). Root `docker-compose.yml` runs postgres:16, backend and frontend.
 - `.github/workflows/ci.yml`: backend, frontend and e2e jobs. `authorship.yml` untouched.
-- Not verified here: Docker builds and the compose stack (no Docker daemon in this environment), and the CI workflow on GitHub. Those criteria stay unticked.
+- Verified later: CI on GitHub runs the Docker builds on every push, and the compose stack was run on a local machine on 2026-12-20 (see the ticked criterion above).

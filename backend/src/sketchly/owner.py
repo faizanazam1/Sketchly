@@ -4,8 +4,9 @@ The Owner secret is sent in the header `Authorization: Bearer <ownerSecret>`, ne
 A request without that header gets 401. Any other secret, unknown or an Edit or View secret, gets
 the same 404, so the response never says whether a Board exists. Secrets are never logged.
 
-Owner actions: lock and unlock, get the Board's settings (lock and link expiries), replace the Edit
-or View link, set a link's expiry (never, 1, 7 or 30 days), and delete the Board. All of them go on
+Owner actions: lock and unlock, get the Board's settings (lock, link expiries and how many browsers
+are removed), replace the Edit or View link, set a link's expiry (never, 1, 7 or 30 days), remove a
+Participant, let removed browsers back in, and delete the Board. All of them go on
 `router` and use the `owner_board` dependency.
 """
 
@@ -17,6 +18,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel
 
 from sketchly import boards_repo
+from sketchly.live import ParticipantIsOwner, ParticipantMissing
 from sketchly.secrets_util import hash_secret, new_secret
 
 router = APIRouter(prefix="/api/owner")
@@ -78,6 +80,7 @@ class BoardSettingsResponse(BaseModel):
     locked: bool
     editExpiresAt: datetime | None
     viewExpiresAt: datetime | None
+    removedCount: int
 
 
 @router.get("/board")
@@ -93,6 +96,7 @@ async def owner_board_settings(
         locked=settings.locked,
         editExpiresAt=settings.edit_expires_at,
         viewExpiresAt=settings.view_expires_at,
+        removedCount=settings.removed_count,
     )
 
 
@@ -117,6 +121,46 @@ async def set_link_expiry(
 ) -> dict[str, datetime | None]:
     expires_at = await request.app.state.live_boards.set_expiry(board_id, link, body.days)
     return {"expiresAt": expires_at}
+
+
+class RemoveRequest(BaseModel):
+    """`byBrowser`: the Owner's own browser ID, whose tabs are never removed."""
+
+    byBrowser: str | None = None
+
+
+@router.post("/participants/{client_id}/remove")
+async def remove_participant(
+    request: Request,
+    client_id: int,
+    board_id: Annotated[uuid.UUID, Depends(owner_board)],
+    body: RemoveRequest | None = None,
+) -> dict[str, bool]:
+    """Disconnect the Participant with this Presence client ID, and keep its browser out.
+
+    404 when no connection on the Board has that client ID (it may have left); 409 for the Owner's
+    own tabs (the Owner link, or the browser in `byBrowser`). `keptOut` is false for a connection
+    that sent no browser ID: it is only disconnected.
+    """
+    try:
+        kept_out = await request.app.state.live_boards.remove_participant(
+            board_id, client_id, body.byBrowser if body else None
+        )
+    except ParticipantMissing:
+        raise HTTPException(status_code=404, detail="No such Participant") from None
+    except ParticipantIsOwner:
+        raise HTTPException(status_code=409, detail="The Owner cannot be removed") from None
+    return {"keptOut": kept_out}
+
+
+@router.delete("/removals")
+async def clear_removals(
+    request: Request,
+    board_id: Annotated[uuid.UUID, Depends(owner_board)],
+) -> dict[str, int]:
+    """Let every removed browser open the Board again (with a link it holds)."""
+    count = await request.app.state.live_boards.clear_removals(board_id)
+    return {"cleared": count}
 
 
 @router.delete("/board", status_code=204)

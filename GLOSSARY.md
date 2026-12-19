@@ -21,7 +21,7 @@ A secret link given only to whoever created a Board. Holding it makes you the Ow
 _Avoid_: admin link, creator link
 
 **Owner**:
-Whoever holds a Board's Owner link. Only the Owner can lock, unlock or delete the Board, or replace or set expiry on its Edit and View links.
+Whoever holds a Board's Owner link. Only the Owner can lock, unlock or delete the Board, replace or set expiry on its Edit and View links, or remove a Participant.
 _Avoid_: creator, admin, host
 
 **Locked Board**:
@@ -37,6 +37,14 @@ A Participant who opened the Board through its Edit link.
 
 **Viewer**:
 A Participant who opened the Board through its View link.
+
+**Browser ID**:
+A random ID kept in one browser and shared by all its tabs. It records who drew a Shape (its author) and which browser the Owner removed. It is not an account: another browser, or cleared site data, has a new one.
+_Avoid_: user ID, device ID
+
+**Removed**:
+Disconnected by the Owner and kept out: every tab of that browser is closed, and the browser cannot open the Board again, through any link, until the Owner lets removed people back in. It does not revoke a link; replacing the link does that.
+_Avoid_: banned, kicked, blocked
 
 ## Drawing
 
@@ -56,6 +64,10 @@ line tool draws; it is still an arrow and can be bound like one.
 **Bound arrow**:
 An arrow with one or both ends attached to another Shape, so the arrow follows that Shape when it moves or resizes.
 _Avoid_: connector, link
+
+**Clear**:
+Deleting many Shapes in one Commit, so one Undo brings them back. An Editor clears their own work (the Shapes their Browser ID drew). The Owner can also clear the entire Board.
+_Avoid_: reset, wipe
 
 **Commit**:
 A finished change to a Board, saved and shared with every Participant: a released drag, a completed stroke, a keystroke in a text Shape. Each Commit is one undo step for the Participant who made it.

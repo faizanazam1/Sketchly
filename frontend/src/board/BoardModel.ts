@@ -98,7 +98,14 @@ export class BoardModel {
   /** Stacking order of all valid Shapes. Rebuilt lazily after any change to the Shapes map. */
   private ordered: readonly Shape[] | null = null
 
-  constructor(doc: Y.Doc = new Y.Doc()) {
+  /**
+   * The browser ID recorded as `createdBy` on the Shapes this model creates, or null to record none.
+   * Set by the Board page from `presence/identity.ts`; the lab and tests leave it unset.
+   */
+  readonly authorId: string | null
+
+  constructor(doc: Y.Doc = new Y.Doc(), options: { readonly authorId?: string } = {}) {
+    this.authorId = options.authorId ?? null
     this.doc = doc
     this.shapes = doc.getMap<unknown>(SHAPES_KEY)
     this.tombstones = doc.getMap<unknown>(TOMBSTONES_KEY)
@@ -141,6 +148,7 @@ export class BoardModel {
         const entry = new Y.Map<unknown>()
         this.shapes.set(id, entry)
         entry.set('kind', input.kind)
+        if (this.authorId !== null) entry.set('createdBy', this.authorId)
         entry.set('x', layout.box.x)
         entry.set('y', layout.box.y)
         entry.set('width', layout.box.width)
@@ -278,6 +286,14 @@ export class BoardModel {
     this.setOrders(selected, keys)
   }
 
+  /** The IDs of the Shapes this model's author drew, in stacking order. None without an author. */
+  ownShapeIds(): string[] {
+    if (this.authorId === null) return []
+    return this.getShapes()
+      .filter((shape) => shape.createdBy === this.authorId)
+      .map((shape) => shape.id)
+  }
+
   /** Delete Shapes as one Commit. IDs that are already gone are ignored. */
   deleteShapes(ids: readonly string[]): void {
     const present = ids.filter((id) => this.shapes.has(id))
@@ -383,6 +399,7 @@ export class BoardModel {
       const entry = new Y.Map<unknown>()
       this.shapes.set(id, entry)
       entry.set('kind', 'arrow')
+      if (this.authorId !== null) entry.set('createdBy', this.authorId)
       entry.set('strokeColor', input.strokeColor ?? DEFAULT_STYLE.strokeColor)
       entry.set('fillColor', input.fillColor ?? DEFAULT_STYLE.fillColor)
       entry.set('strokeWidth', input.strokeWidth ?? DEFAULT_STYLE.strokeWidth)
@@ -675,7 +692,14 @@ function readStoredArrow(id: string, entry: Y.Map<unknown>): StoredArrow | undef
   if (!box || !style || typeof order !== 'string' || !start || !end) return undefined
   const stored = entry.get('arrowheads')
   const arrowheads = isArrowheads(stored) ? stored : 'end'
-  return { id, kind: 'arrow', order, ...box, ...style, arrowheads, start, end }
+  const arrow: StoredArrow = { id, kind: 'arrow', order, ...box, ...style, arrowheads, start, end }
+  return withAuthor(arrow, entry)
+}
+
+/** The Shape with the author its entry records, if any. */
+function withAuthor<T extends { readonly createdBy?: string }>(shape: T, entry: Y.Map<unknown>): T {
+  const author = entry.get('createdBy')
+  return typeof author === 'string' ? { ...shape, createdBy: author } : shape
 }
 
 function readStoredEnd(value: unknown): StoredArrowEnd | undefined {
@@ -705,6 +729,11 @@ function resolveStored(raw: StoredArrow, targetOf: TargetOf): ArrowShape {
 }
 
 function readShape(id: string, entry: Y.Map<unknown>): Shape | undefined {
+  const shape = readShapeBody(id, entry)
+  return shape && withAuthor(shape, entry)
+}
+
+function readShapeBody(id: string, entry: Y.Map<unknown>): Shape | undefined {
   switch (entry.get('kind')) {
     case 'freehand':
       return readFreehand(id, entry)

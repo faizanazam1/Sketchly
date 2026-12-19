@@ -4,6 +4,7 @@ import { BoardModel } from '../board/BoardModel'
 import { webSocketUrl } from '../api'
 import { apiBaseUrl } from '../config'
 import { waitForServer } from '../health'
+import { browserId } from '../presence/identity'
 import * as localCopy from './localCopy'
 import { reasonForCloseCode, type DisconnectReason } from './disconnect'
 import {
@@ -99,7 +100,7 @@ export function useBoardConnection(secret: string): BoardConnection {
         const reachable = await waitForServer({ baseUrl: apiBaseUrl(), signal: controller.signal })
         if (!reachable) return
       }
-      const board = new BoardModel()
+      const board = new BoardModel(undefined, { authorId: browserId() })
       const opened = await localCopy.open(secret, board.doc)
       copy = opened
       await opened.whenLoaded
@@ -108,7 +109,7 @@ export function useBoardConnection(secret: string): BoardConnection {
       const rememberedRole = (await localCopy.getRole(secret)) ?? 'editor'
       if (controller.signal.aborted) return
 
-      provider = new WebsocketProvider({ url: webSocketUrl(), secret, doc: board.doc })
+      provider = new WebsocketProvider({ url: webSocketUrl(), secret, doc: board.doc, browserId: browserId() })
       const current = provider
       current.on('status', (providerStatus) =>
         setInternal((prev) => (prev.phase === 'ready' ? { ...prev, providerStatus } : prev)),

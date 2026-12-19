@@ -42,6 +42,11 @@ export interface WebsocketProviderOptions {
   readonly url: string
   /** Link secret: sent as the first message after the socket opens. */
   readonly secret: string
+  /**
+   * A random ID this browser's tabs share, sent with the auth message. The server uses it to keep a
+   * browser the Owner removed from joining again. Optional: without it, removal only disconnects.
+   */
+  readonly browserId?: string
   readonly doc: Y.Doc
   /** Override the WebSocket implementation (tests use Node's global WebSocket). */
   readonly WebSocketImpl?: typeof WebSocket
@@ -75,6 +80,7 @@ export class WebsocketProvider {
   readonly awareness: Awareness
   private readonly url: string
   private readonly secret: string
+  private readonly browserId: string | undefined
   private readonly WebSocketImpl: typeof WebSocket
   private readonly minBackoffMs: number
   private readonly maxBackoffMs: number
@@ -97,6 +103,7 @@ export class WebsocketProvider {
     this.doc = options.doc
     this.url = options.url
     this.secret = options.secret
+    this.browserId = options.browserId
     this.WebSocketImpl = options.WebSocketImpl ?? WebSocket
     this.minBackoffMs = options.minBackoffMs ?? 500
     this.maxBackoffMs = options.maxBackoffMs ?? 10_000
@@ -179,7 +186,7 @@ export class WebsocketProvider {
     socket.onopen = () => {
       this.attempts = 0
       // Auth first: this is the only thing sent before the session message.
-      socket.send(JSON.stringify({ type: 'auth', secret: this.secret }))
+      socket.send(JSON.stringify({ type: 'auth', secret: this.secret, browser: this.browserId }))
     }
     socket.onmessage = (event: MessageEvent) => {
       if (this.socket !== socket) return

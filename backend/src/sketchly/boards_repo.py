@@ -34,6 +34,8 @@ class BoardSettings:
     locked: bool
     edit_expires_at: datetime | None
     view_expires_at: datetime | None
+    # How many browsers the Owner has removed and not let back in.
+    removed_count: int = 0
 
 
 async def insert_board(
@@ -153,13 +155,45 @@ async def save_snapshot(
 async def load_settings(conn: AsyncConnection, board_id: uuid.UUID) -> BoardSettings | None:
     """The Board's lock flag and link expiries, or None when the Board does not exist."""
     cursor = await conn.execute(
-        "SELECT locked, edit_expires_at, view_expires_at FROM boards WHERE id = %s",
+        """
+        SELECT locked, edit_expires_at, view_expires_at,
+               (SELECT count(*) FROM board_removals WHERE board_id = boards.id)
+        FROM boards WHERE id = %s
+        """,
         (board_id,),
     )
     row = await cursor.fetchone()
     if row is None:
         return None
-    return BoardSettings(locked=bool(row[0]), edit_expires_at=row[1], view_expires_at=row[2])
+    return BoardSettings(
+        locked=bool(row[0]),
+        edit_expires_at=row[1],
+        view_expires_at=row[2],
+        removed_count=int(row[3]),
+    )
+
+
+async def is_removed(conn: AsyncConnection, board_id: uuid.UUID, browser_id: str) -> bool:
+    """Whether the Owner removed this browser from the Board."""
+    cursor = await conn.execute(
+        "SELECT 1 FROM board_removals WHERE board_id = %s AND browser_id = %s",
+        (board_id, browser_id),
+    )
+    return await cursor.fetchone() is not None
+
+
+async def add_removal(conn: AsyncConnection, board_id: uuid.UUID, browser_id: str) -> None:
+    """Remember that the Owner removed this browser. Removing it again changes nothing."""
+    await conn.execute(
+        "INSERT INTO board_removals (board_id, browser_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+        (board_id, browser_id),
+    )
+
+
+async def clear_removals(conn: AsyncConnection, board_id: uuid.UUID) -> int:
+    """Let every removed browser back in; return how many there were."""
+    cursor = await conn.execute("DELETE FROM board_removals WHERE board_id = %s", (board_id,))
+    return cursor.rowcount
 
 
 async def set_link_hash(

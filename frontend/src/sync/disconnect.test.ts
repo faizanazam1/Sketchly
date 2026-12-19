@@ -8,12 +8,14 @@ describe('disconnect reasons', () => {
     )
     expect(disconnectMessage('link_expired')).toBe('This link has expired.')
     expect(disconnectMessage('deleted')).toBe('This Board was deleted by its Owner.')
+    expect(disconnectMessage('removed')).toBe('The Owner removed you from this Board.')
   })
 
-  it('maps the terminal close codes 4410, 4411 and 4412 to their reasons', () => {
+  it('maps the terminal close codes 4410 to 4413 to their reasons', () => {
     expect(reasonForCloseCode(4410)).toBe('link_replaced')
     expect(reasonForCloseCode(4411)).toBe('link_expired')
     expect(reasonForCloseCode(4412)).toBe('deleted')
+    expect(reasonForCloseCode(4413)).toBe('removed')
   })
 
   it('maps every other close code to no disconnect reason', () => {

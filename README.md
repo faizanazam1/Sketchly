@@ -38,6 +38,7 @@ Read these for the details:
   - [0003](docs/adr/0003-server-holds-live-board-copy.md): the server holds a live copy of each open Board.
   - [0004](docs/adr/0004-commit-on-release.md): in-progress actions travel as Presence; Boards change only on Commit.
   - [0005](docs/adr/0005-secret-links-instead-of-accounts.md): secret links instead of accounts.
+  - [0006](docs/adr/0006-remove-by-browser-id.md): removing a Participant keeps out a browser, not a person.
 - [GLOSSARY.md](GLOSSARY.md): the domain language.
 - `.scratch/sketchly-whiteboard/spec.md`: the full specification, including the testing decisions.
 

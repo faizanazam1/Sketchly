@@ -58,3 +58,25 @@ export function loadIdentity(storage: Storage = localStorage): Identity | null {
 export function saveIdentity(identity: Identity, storage: Storage = localStorage): void {
   storage.setItem(IDENTITY_STORAGE_KEY, JSON.stringify(identity))
 }
+
+export const BROWSER_ID_STORAGE_KEY = 'sketchly.browserId'
+let pageBrowserId: string | null = null
+
+/**
+ * A random ID for this browser, shared by its tabs and kept in localStorage. Shapes record it as their
+ * author (so "clear my work" knows what is yours), and the server uses it to keep out a browser the
+ * Owner removed. It identifies a browser, not a person: another browser, or cleared storage, is a new ID.
+ * Without storage it lasts for the page.
+ */
+export function browserId(storage: Storage | undefined = globalThis.localStorage): string {
+  try {
+    const stored = storage?.getItem(BROWSER_ID_STORAGE_KEY)
+    if (stored && /^[0-9a-f-]{36}$/.test(stored)) return stored
+    const created = crypto.randomUUID()
+    storage?.setItem(BROWSER_ID_STORAGE_KEY, created)
+    return created
+  } catch {
+    pageBrowserId ??= crypto.randomUUID()
+    return pageBrowserId
+  }
+}

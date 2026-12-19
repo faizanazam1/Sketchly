@@ -60,6 +60,8 @@ OWNER_ENDPOINTS = [
     ("POST", f"{LINKS}/view/replace", None),
     ("PUT", f"{LINKS}/edit/expiry", {"days": 7}),
     ("PUT", f"{LINKS}/view/expiry", {"days": 7}),
+    ("POST", "/api/owner/participants/1/remove", None),
+    ("DELETE", "/api/owner/removals", None),
     ("DELETE", BOARD, None),
 ]
 
@@ -226,6 +228,7 @@ def test_owner_settings_report_lock_and_expiries(client: TestClient) -> None:
         "locked": False,
         "editExpiresAt": None,
         "viewExpiresAt": None,
+        "removedCount": 0,
     }
     client.post("/api/owner/lock", headers=owner)
     assert client.get(BOARD, headers=owner).json()["locked"] is True
@@ -245,3 +248,18 @@ def test_owner_secret_never_appears_in_logs(
     captured = caplog.text + capsys.readouterr().out + capsys.readouterr().err
     for secret in (body["editSecret"], body["viewSecret"], body["ownerSecret"], new_edit):
         assert secret not in captured
+
+
+def test_removing_a_participant_who_is_not_connected_is_404(client: TestClient) -> None:
+    owner = _auth(_create(client)["ownerSecret"])
+    response = client.post("/api/owner/participants/42/remove", headers=owner, json={})
+    assert response.status_code == 404
+
+
+def test_letting_removed_people_back_in_with_nobody_removed_clears_nothing(
+    client: TestClient,
+) -> None:
+    owner = _auth(_create(client)["ownerSecret"])
+    response = client.delete("/api/owner/removals", headers=owner)
+    assert response.status_code == 200
+    assert response.json() == {"cleared": 0}

@@ -10,7 +10,7 @@ import { stressRectangles } from '../dev/stress'
 import { NameDialog } from '../presence/NameDialog'
 import { PeopleList } from '../presence/PeopleList'
 import { Presence, type RemotePresence, type Role } from '../presence/Presence'
-import { loadIdentity, pickColour, saveIdentity, type Identity } from '../presence/identity'
+import { browserId, loadIdentity, pickColour, saveIdentity, type Identity } from '../presence/identity'
 import { CopyLinks } from '../ui/CopyLinks'
 import { ExportMenu } from '../ui/ExportMenu'
 import { OwnerLinkDialog } from '../ui/OwnerLinkDialog'
@@ -23,6 +23,9 @@ import { useBoardConnection } from '../sync/useBoardConnection'
 import { MyVersionDownloads, RefusedNotice } from '../ui/MyVersion'
 import { Notice } from '../ui/Notice'
 import { ThemeToggle } from '../ui/ThemeToggle'
+import { ClearBoard } from '../ui/ClearBoard'
+import { useOwnerSecret } from '../ui/useOwnerSecret'
+import { removeParticipant } from '../api'
 import BoardFullScreen from './BoardFullScreen'
 import './boardChrome.css'
 import NotFoundPage from './NotFoundPage'
@@ -103,6 +106,8 @@ function BoardSession({ secret, links, replacement, onLinkReplaced }: BoardSessi
   const [ownerLink, setOwnerLink] = useState<string | null>(links?.owner ?? null)
   // Set when this Owner deletes the Board from this tab.
   const [deleted, setDeleted] = useState(false)
+  // Whether this browser holds the Owner secret (also when it opened the Board through another link).
+  const ownerSecret = useOwnerSecret(secret, connection.phase === 'ready' ? connection.session : null)
   useEffect(() => {
     if (links) navigate(`${location.pathname}${location.hash}`, { replace: true, state: null })
   }, [links, location.pathname, location.hash, navigate])
@@ -195,6 +200,7 @@ function BoardSession({ secret, links, replacement, onLinkReplaced }: BoardSessi
           awareness={connection.awareness}
           role={connection.role}
           readOnlyReason={readOnlyReason}
+          ownerSecret={ownerSecret}
           notices={notices}
           identity={identity}
           onRename={() => setRenaming(true)}
@@ -219,13 +225,24 @@ interface BoardCanvasProps {
   readonly role: Role
   /** Why this Participant cannot change the Board, or null when it can. */
   readonly readOnlyReason: string | null
+  /** The Owner secret, when this browser holds it: enables clearing the whole Board and removing people. */
+  readonly ownerSecret: string | null
   /** Messages shown over the top of the canvas. They never take up room in the page layout. */
   readonly notices: ReactNode
   readonly identity: Identity
   readonly onRename: () => void
 }
 
-function BoardCanvas({ board, awareness, role, readOnlyReason, notices, identity, onRename }: BoardCanvasProps) {
+function BoardCanvas({
+  board,
+  awareness,
+  role,
+  readOnlyReason,
+  ownerSecret,
+  notices,
+  identity,
+  onRename,
+}: BoardCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [view, setView] = useState<BoardView | null>(null)
   const [presence, setPresence] = useState<Presence | null>(null)
@@ -306,6 +323,9 @@ function BoardCanvas({ board, awareness, role, readOnlyReason, notices, identity
         <div className="board-dock">
           {view && (
             <Toolbar view={view}>
+              {role === 'editor' && (
+                <ClearBoard board={board} isOwner={ownerSecret !== null} disabled={readOnlyReason !== null} />
+              )}
               <span className="tool-bar__divider" aria-hidden="true" />
               <ExportMenu board={board} view={view} />
             </Toolbar>
@@ -319,8 +339,24 @@ function BoardCanvas({ board, awareness, role, readOnlyReason, notices, identity
           )}
           {notices}
         </div>
-        <PeopleList self={identity} selfRole={role} remotes={remotes} onRename={onRename} />
+        <PeopleList
+          self={identity}
+          selfRole={role}
+          remotes={remotes}
+          onRename={onRename}
+          onRemove={ownerSecret === null ? undefined : (remote) => removeRemote(ownerSecret, remote)}
+        />
       </div>
     </>
   )
+}
+
+/** Remove one remote Participant as the Owner; resolves to the message for the People panel. */
+async function removeRemote(ownerSecret: string, remote: RemotePresence): Promise<string> {
+  try {
+    const keptOut = await removeParticipant(ownerSecret, remote.clientId, browserId())
+    return keptOut ? `${remote.name} was removed` : `${remote.name} was disconnected`
+  } catch {
+    throw new Error(`Could not remove ${remote.name}. They may have left, or it is your own tab.`)
+  }
 }

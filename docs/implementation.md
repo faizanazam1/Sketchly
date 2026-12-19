@@ -28,11 +28,11 @@ Text frames are JSON control messages; binary frames are standard y-protocols me
    - `{"type":"lock","locked":bool}` — lock state changed; pushed at once to every connected tab (ticket 17)
    - `{"type":"refused","reason":"viewer"|"locked"|"too_large"}` — an update from this client was refused and NOT applied (tickets 11, 14, 17)
    - `{"type":"overLimit","overLimit":bool}` — Board size status changed (ticket 14)
-   - `{"type":"disconnect","reason":"link_replaced"|"link_expired"|"deleted"}` — sent just before closing (ticket 18)
+   - `{"type":"disconnect","reason":"link_replaced"|"link_expired"|"deleted"|"removed"}` — sent just before closing (tickets 18, 23)
 5. Heartbeat (ticket 15): client sends text `{"type":"ping"}` every 20 s; server replies `{"type":"pong"}`.
 
 Close codes: `4400` bad/missing auth message, `4404` unknown secret / Board doesn't exist, `4409` Board full (11th Participant),
-`4410` link replaced, `4411` link expired, `4412` Board deleted.
+`4410` link replaced, `4411` link expired, `4412` Board deleted, `4413` removed by the Owner (ticket 23).
 
 ## Server modules (backend/src/sketchly)
 - `app.py` — FastAPI app factory `create_app(settings)` + module-level `app`.
@@ -313,3 +313,17 @@ What exists after ticket 02, and where it departs from the text above:
   - `frontend/src/sync/refusal.test.ts`: every reason names the refusal in plain words.
   - `frontend/e2e/refused.spec.ts`: offline edit refused after the Owner locks; both downloads; discard; reload; unlock (the refused edit never returns). Refused, then reload without Discard after an unlock: the refused edit never returns. Link replaced while connected: the notice offers downloads; the local copy is gone; reloading the old link shows the doesn't-exist page.
   - The server side is covered by `frontend/tests/server/lock.test.ts` (refused updates are not seen by others and not stored, also after a restart).
+
+## Implementation status (ticket 23: Clear board and removing Participants)
+
+- Browser ID (`src/presence/identity.ts` `browserId()`): a UUID in localStorage `sketchly.browserId`, shared by the browser's tabs. It is sent in the auth message as `{"type":"auth","secret":...,"browser":"<id>"}` (optional; the server ignores a value that is not 1–64 printable characters).
+- Authors: `BoardModel` takes `{ authorId }` and stamps `createdBy` on every Shape it creates, arrows included. `ownShapeIds()` lists this browser's Shapes. Shapes from before this change have no author; only "Clear entire Board" removes them.
+- Clear (`src/ui/ClearBoard.tsx`, toolbar, Editors only): the Owner chooses "Clear my work" or "Clear entire Board"; an Editor confirms "Clear my work". Both are one `deleteShapes` Commit, so one Undo restores them. It is client-side, like any delete: an Editor could already delete any Shape.
+- Removing (`POST /api/owner/participants/{clientId}/remove`, body `{"byBrowser": "<owner browser id>"}` optional → `{"keptOut": bool}`):
+  - The target is the connection that announced that awareness clientId. 404 if none; 409 if it is on the Owner link or shares the Owner's browser ID.
+  - With a browser ID, the browser is stored in `board_removals` (migration `0003_removals`), and every non-Owner connection of that browser gets `{"type":"disconnect","reason":"removed"}` and close 4413. Without one, only that connection is closed (`keptOut: false`).
+  - `ws.py` refuses a stored browser with 4413 before joining and again after it (the same race guard as replace and delete). The Owner link is never refused.
+  - `GET /api/owner/board` adds `removedCount`; `DELETE /api/owner/removals` → `{"cleared": n}` lets everyone back in ("Let them back in" in the Owner menu).
+  - The client handles `removed` like `link_replaced`: the local copy is dropped and the Board stays on screen read-only with the notice. Why this is per browser and not stronger: ADR 0006.
+- UI: the remove button is on each remote row of the people list, Owner only, behind a confirmation (`remove-dialog`). `Modal` now renders through a portal into `document.body`, because the toolbar's backdrop filter made it the containing block of the fixed backdrop.
+- Tests: `backend/tests/test_owner_links.py`, `frontend/tests/server/removal.test.ts`, `frontend/src/board/authors.test.ts`, `frontend/src/sync/disconnect.test.ts`, `e2e/clear-remove.spec.ts`.
